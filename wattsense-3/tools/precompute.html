@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>WattSense 3.0 offline precompute</title>
+<script src="../../energy-watchdog-2/src/engine-core.js"></script>
+<script src="../../energy-watchdog-2/src/engine-analysis.js"></script>
+<script src="../../energy-watchdog-2/src/engine-energy.js"></script>
+<script src="../src/pipeline-core.js"></script>
+<script src="../src/pipeline-run.js"></script>
+</head>
+<body>
+<p id="status">Starting…</p>
+<script>
+/* Driven by precompute.ps1 in headless Chrome: ?csv=<file url>&gen=<ISO time>[&trees=N&quick=1].
+   Writes every artifact text into <pre id="precompute-out"> as one JSON map {name: text}. */
+(async function () {
+  var q = new URLSearchParams(location.search), out = document.createElement('pre');
+  out.id = 'precompute-out'; out.hidden = true;
+  try {
+    var text = await (await fetch(q.get('csv'))).text();
+    var cfg = { generatedAt: q.get('gen') || null };
+    if (q.get('trees')) { cfg.nTrees = +q.get('trees'); cfg.ablationTrees = +q.get('trees'); cfg.rollingTrees = Math.max(10, Math.round(+q.get('trees') / 2)); }
+    if (q.get('quick')) { cfg.runRolling = false; cfg.runAblation = false; cfg.bootReps = 100; }
+    var art = await WattSensePipeline.computeArtifacts(text, cfg, function (msg) { document.getElementById('status').textContent = msg; return Promise.resolve(); });
+    out.textContent = JSON.stringify({ ok: true, files: WattSensePipeline.serialize(art) });
+  } catch (e) {
+    out.textContent = JSON.stringify({ ok: false, error: String(e && e.stack || e) });
+  }
+  document.body.appendChild(out);
+})();
+</script>
+</body>
+</html>

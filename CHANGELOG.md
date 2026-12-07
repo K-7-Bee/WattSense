@@ -1,5 +1,61 @@
 # Changelog
 
+## WattSense 3.0 (2026-12-07)
+
+An upgrade of Energy Watchdog 2.0, not a replacement. It opens straight onto real data and saved, reproducible results; opening the site trains nothing.
+
+### Data pipeline (P0)
+- **Full CSV → offline compute → saved artifacts → web app.** `data/energydata_complete.csv` is the unmodified UCI file. Its SHA-256 is `2820bf71…a25d` and it has 19,735 rows (verified: 0 excluded, 0 gaps, 0 missing cells).
+- `wattsense-3/tools/precompute.ps1` runs the whole pipeline once in headless Chrome or Edge (about 40 s) and writes:
+  - `data/manifest.json`: hashes, row counts (raw/valid/excluded/eligible), schema, split timestamps, config, seeds and runtime;
+  - `results/metrics.json`, `experiments.json`, `events.json` and `summaries.json`;
+  - `predictions-h10/h30/h60.json`: every calibration and test record, 8,173 per horizon.
+- Each file also has a `.js` wrapper, so the app works from `file://` with no server and no network. Two runs give byte-identical artifacts.
+- **Integrity.** The app checks every artifact against the manifest SHA-256. A missing, stale or mismatched file shows a visible banner and "Not available", never a substitute number. Experiments that weren't run show as "not run".
+- **The ~200-point issue.** No 200-row limit exists in the 2.0 or 3.0 analysis code. 2.0 only paged its event cards (12 at a time) and showed the top 12 shift rows. 3.0 shows full counts with paging or "show all", and every export contains every row.
+
+### Experiments (run on the supplied CSV; genuine results, including negative ones)
+- **Split.** Calendar months, assigned by target time: training 11 Jan–31 Mar, calibration April, test 1–27 May.
+- **P0 / P1 multi-horizon.** Direct models at t+10, t+30 and t+60 min. The target is the single 10-minute interval in Wh, not a cumulative total. Six models are scored on the identical 3,853 test readings, with MAE, RMSE, R², bias, skill vs persistence, day-block bootstrap CIs, and spike, quiet and 17–21 h errors.
+- **Forest vs persistence.** At t+10 the Random Forest is worse than persistence: skill −22%, CI −36% to −12%. At t+60 it is level: skill +0.4%, CI −12% to +9%. 2.0's covariate-shift diagnosis still applies: May inputs fall outside the training range.
+- **P1 adaptive hybrid.** The rule (a fixed blend, or a switch on origin variability) is chosen on April only, then locked. Test skill is −2.7% at 10 min, −0.8% at 30 min and +5.2% at 60 min. The weekly profile scores +8.9% at 30 min and +14.7% at 60 min.
+- **P1 anomaly injection.** Loads of +500, 1000 and 1500 W are injected for 10, 30 and 60 min, 40 times per setting with a fixed seed, on copies of May. Three detectors are compared. Mean F1: static percentile 0.15, global calibrated residual 0.27, hour-aware residual 0.37. Precision is a lower bound. The flag rate on unmodified data is reported but is not called a false-alarm rate.
+- **P1 features and uncertainty.** Signed grouped permutation importance and an ablation:
+  - no weather: R² 0.23;
+  - lags + time only: R² 0.52 (skill +6.3%);
+  - all features: R² 0.18.
+
+  Conformal 80% intervals under-cover on May (60% at t+10), shown overall and by hour.
+- **P2.** Rolling-origin weekly refits (expanding window): RF skill ranges from −31% to +8% (median +4%). A month-end budget backtest on Feb, Mar and Apr, labelled as limited evidence: run-rate MAPE 5.7% vs 3.8% for the app's 7-day method.
+
+### App
+- **Two modes.** Consumer (default) and Research Lab, each with a side menu. The palette uses #2563EB, #10B981, #F59E0B, #0F172A and #F1F5F9 as central CSS tokens.
+- A persistent date and replay bar is shared by both modes and shows the data source at all times.
+- **Consumer pages.**
+  - Overview: today's usage, estimated partial bill, use vs target, status, 24-hour observed vs expected chart, upcoming demand for 10, 30 and 60 min with an 80% range, goal, alert and plan.
+  - Energy usage: date filters, daily, weekly and monthly totals, actual vs expected on complete matched days.
+  - Smart alerts: merged events, severity, investigation hints, local feedback that doesn't retrain.
+  - Bill & budget: editable target, billing-cycle day and tariff; projection without look-ahead; tier and lifeline alerts; tariff assumptions.
+  - My appliances: essential or flexible flag, labelled manual estimates.
+  - Saving plan: ranked by kWh, priced as the change in the tiered bill; states that shifting alone doesn't cut a tiered bill.
+- **Research Lab pages.**
+  - Overview: KPIs, the split bar with exact timestamps, the benchmark, experiment status and computed claim verdicts. The slide R² of 0.54 is marked "not used".
+  - Dataset explorer: raw rows with SHA check, filters, pagination and filtered CSV download.
+  - Model evaluation: CSV/JSON export of all predictions.
+  - Feature analysis, Anomaly testing and Economic analysis (tariff editor and backtest).
+  - Methods & sources: artifact verification, validation tests, custom upload and retrain (in memory, labelled).
+- Presentation mode (P key, arrow keys between pages), keyboard-accessible tabs and responsive layout down to phone width.
+- The 2.0 app stays available at `Energy Watchdog 2.0.html`.
+
+### Validation
+- `wattsense-3/tests/run-tests.ps1` runs:
+  - 12 new 3.0 tests: SHA-256 vectors, horizon leakage, calendar split, calibration-only hybrid, injection energy, budget no-look-ahead, unit conversions, artifact round trip, synthetic end-to-end;
+  - the 45 kept 2.0 tests, including every tariff boundary;
+  - a 24-check UI walk-through: cold open, every page, date control, upcoming demand, cycle kWh, alert paging, complete prediction records.
+- Result: 81 of 81 pass, from `file://` with no network. Log: `results/validation-log.md`.
+- Rebuild the app with `wattsense-3/build.ps1` and regenerate results with `wattsense-3/tools/precompute.ps1`. For offline serving use `wattsense-3/tools/serve.ps1`.
+- **Limits.** One Belgian house, winter–spring 2016. No device labels, occupancy, live meter or measured savings.
+
 ## Energy Watchdog 2.0 (2026-12-07)
 
 New single-file app: `Energy Watchdog 2.0.html` (offline, no backend). The v1 page `Appliance Energy Watchdog.html` is unchanged.

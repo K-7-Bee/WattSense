@@ -1,0 +1,25 @@
+<a class="sr-only" href="#page">Skip to content</a>
+<header class="top">
+  <div class="logo" aria-label="WattSense 3.0">
+    <svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#0F172A"/><path d="M18 4 8 18h7l-2 10 11-15h-7z" fill="#F59E0B"/><path d="M5 24c4-5 7 1 11-3s6-5 11-2" fill="none" stroke="#10B981" stroke-width="2.2" stroke-linecap="round"/></svg>
+    <span>WattSense <small>3.0</small></span>
+  </div>
+  <div class="modes" role="tablist" aria-label="Mode">
+    <button role="tab" data-mode="consumer" aria-selected="true"><span class="n">01</span> Consumer</button>
+    <button role="tab" data-mode="research" aria-selected="false"><span class="n">02</span> Research Lab</button>
+  </div>
+  <span class="spacer"></span>
+  <span class="chip" id="data-chip">UCI historical dataset</span>
+  <button class="iconbtn" id="present-btn" aria-pressed="false" title="Presentation mode (P)">Present</button>
+</header>
+<div class="shell">
+  <nav class="side" aria-label="Sections">
+    <div id="side-nav" style="display:contents"></div>
+    <div class="foot"><b>Historical replay</b>Not a live meter<br>Group 6 · Capstone II</div>
+  </nav>
+  <main>
+    <section class="context" id="context" aria-label="Viewing date and data source"></section>
+    <div id="page" tabindex="-1"><div class="loading">Loading…</div></div>
+    <noscript><p>WattSense needs JavaScript.</p></noscript>
+  </main>
+</div>
