@@ -1,0 +1,1343 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Appliance Energy Watchdog</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: an engineering instrument for a capstone presentation
+   IDEA a utility meter and its bill: readings, a trace, a kWh scale with a pointer
+   PICTURE the week trace (actual vs forest vs copy-last) and the tier scale with the house's pointer
+   COLOUR aluminium ground, black ink, orange pointer #ff4f00, blue for the lag-free forest
+   TYPE Geist 500 display + Geist text
+   LAYOUT laptop: title left, loader right; finding and figures; chart with table beside. Phone: stacked */
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--panel:light-dark(#f7f7f8,#1c1d20);--ink:light-dark(#111214,#ececee);--muted:light-dark(#565960,#a3a6ad);--line:light-dark(#c6c8ce,#35373c);--acc:#ff4f00;--acc-ink:light-dark(#b23800,#ff8a4c);--blue:light-dark(#2457d6,#80a4ff)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Geist,system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip}
+a{color:var(--acc-ink)}
+h1{font-size:clamp(34px,4.6vw,52px);line-height:1.05;letter-spacing:-.02em;font-weight:500;margin:0 0 14px}
+h2{font-size:clamp(22px,2.3vw,28px);line-height:1.15;letter-spacing:-.015em;font-weight:500;margin:0 0 8px}
+h3{font-size:16px;font-weight:600;margin:0 0 8px}
+p{margin:0 0 10px}
+.band{padding-block:clamp(28px,4vw,52px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.alt{background:var(--panel)}
+.wrap{max-width:1240px;margin:0 auto}
+.note{font-size:14px;color:var(--muted)}
+.scroll{overflow-x:auto}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+
+<style>
+.sample-banner{background:var(--acc);color:#111;font-weight:600;padding:10px max(5vw,16px)}
+.top .wrap{display:grid;gap:28px}
+@media(min-width:900px){.top .wrap{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);align-items:start}}
+.lede{font-size:17px;max-width:60ch}
+.who{font-size:14px;color:var(--muted)}
+.loader{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px}
+.drop{position:relative;display:grid;place-items:center;text-align:center;gap:4px;border:1.5px dashed var(--line);border-radius:10px;padding:22px 14px;min-height:120px;cursor:pointer}
+.drop:hover,.drop.over{border-color:var(--acc)}
+.drop:focus-within{outline:2px solid var(--acc);outline-offset:2px}
+.drop input{position:absolute;opacity:0;width:1px;height:1px}
+.drop strong{font-size:18px;font-weight:500}
+.opts{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;margin:14px 0 4px;font-size:15px}
+select{font:inherit;font-size:16px;min-height:40px;padding:0 8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+.chk{display:inline-flex;gap:8px;align-items:center}
+.chk input{width:18px;height:18px;accent-color:var(--acc)}
+button{font:inherit;font-size:15px;min-height:44px;padding:0 16px;border-radius:8px;border:1px solid var(--ink);background:var(--ink);color:var(--bg);cursor:pointer}
+button.ghost{background:transparent;color:var(--ink)}
+button:hover{border-color:var(--acc)}
+button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+button[disabled]{opacity:.45;cursor:default}
+.btns{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px}
+.prog{margin-top:14px;font-size:14px}
+.bar{height:6px;background:var(--line);border-radius:3px;overflow:hidden;margin-bottom:6px}
+.bar i{display:block;height:100%;width:0;background:var(--acc);transition:width .2s}
+.err{margin-top:12px;padding:10px 12px;border-left:3px solid var(--acc);background:var(--bg);font-size:15px}
+.hint{font-size:14px;color:var(--muted);margin:12px 0 0}
+.steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:22px;margin-top:8px}
+.steps div{border-top:2px solid var(--ink);padding-top:10px}
+.steps div:last-child{border-top-color:var(--acc)}
+</style>
+<div class="sample-banner" id="sampleBanner" hidden>Synthetic practice data made by this page. These are not results from the UCI house. Do not present these numbers.</div>
+<header class="band top">
+  <div class="wrap">
+    <div>
+      <h1>Appliance Energy Watchdog</h1>
+      <p class="lede">Load the UCI <em>energydata_complete.csv</em>. The page trains its own Random Forests in your browser, tests them on the last month against simple baselines, flags readings that are unusual for their hour, and prices the house’s monthly use on real tariffs.</p>
+      <p class="who">Group 6: MD Kaushik Kamal and Sadia Tamanna. Engineering Science Capstone Design 2, adviser Prof. Tayara Hilal.</p>
+    </div>
+    <div class="loader" id="loader">
+      <label class="drop" id="drop" for="file">
+        <strong>Drop the CSV here, or choose a file</strong>
+        <span class="note">energydata_complete.csv, 19,735 readings</span>
+        <input type="file" id="file" accept=".csv,text/csv,text/plain" multiple>
+      </label>
+      <div class="opts">
+        <label for="trees">Trees per forest</label>
+        <select id="trees"><option>50</option><option selected>100</option><option>200</option></select>
+        <label class="chk"><input type="checkbox" id="rcheck" checked> Random-split check</label>
+      </div>
+      <div class="btns"><button class="ghost" id="sample">Practice on synthetic data</button></div>
+      <div class="prog" id="prog" hidden><div class="bar"><i id="pbar"></i></div><span id="pmsg"></span></div>
+      <p class="err" id="err" hidden></p>
+      <p class="hint" id="hint">Get the file from the <a href="https://archive.ics.uci.edu/dataset/374/appliances+energy+prediction">UCI page</a> (Download, then unzip). The file is read in this browser and never uploaded. 100 trees take about 10 to 20 seconds.</p>
+    </div>
+  </div>
+</header>
+
+<section class="band alt" id="empty">
+  <div class="wrap">
+    <h2>What happens when you load the file</h2>
+    <div class="steps">
+      <div><h3>Check the data</h3><p class="note">Sorts by time, drops duplicates, counts unreadable rows and gaps, ignores rv1 and rv2.</p></div>
+      <div><h3>Train three forests</h3><p class="note">With recent use, without it, and a random 75/25 split to measure how much shuffling inflates R².</p></div>
+      <div><h3>Test on the last month</h3><p class="note">Against “copy the last reading” and “same time yesterday”, with a 95% range and week-by-week scores.</p></div>
+      <div><h3>Flag and price</h3><p class="note">Readings far above what is normal for their hour, the always-on load, and the monthly bill on Korean, Bangladeshi and Belgian tariffs.</p></div>
+    </div>
+  </div>
+</section>
+
+<main id="results" hidden>
+
+<style>
+.finding .wrap{display:grid;gap:22px}
+.finding #subline{font-size:17px;max-width:75ch}
+.meta{font-size:14px;color:var(--muted);margin:0}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(10.5em,1fr));border-top:1px solid var(--line)}
+.fig1{padding:14px 14px 14px 0;border-bottom:1px solid var(--line)}
+.fig1 b{display:block;font-size:clamp(28px,3vw,36px);font-weight:500;letter-spacing:-.02em;line-height:1.1;white-space:nowrap}
+.fig1 span{font-size:14px;color:var(--muted)}
+.fig1.lead b{color:var(--acc-ink)}
+.actions{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+</style>
+<section class="band finding" id="findings">
+  <div class="wrap">
+    <div>
+      <h2 id="headline" style="font-size:clamp(26px,3.2vw,40px);line-height:1.1;max-width:28ch"></h2>
+      <p id="subline"></p>
+      <p class="meta" id="dataline"></p>
+    </div>
+    <div class="figs" id="figs"></div>
+    <div class="actions"><button id="copy">Copy results for slides</button><span class="note" id="copied"></span></div>
+    <textarea id="copybox" hidden rows="10" style="width:100%;font:14px/1.5 Geist,system-ui,sans-serif"></textarea>
+  </div>
+</section>
+
+<style>
+.sec-head{max-width:80ch;margin-bottom:18px}
+.split{display:grid;gap:22px}
+@media(min-width:980px){.split{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr)}}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px}
+.alt .panel{background:var(--bg)}
+.chart-top{display:flex;flex-wrap:wrap;gap:8px 16px;justify-content:space-between;align-items:center;margin-bottom:8px}
+.seg{display:flex;flex-wrap:wrap;gap:6px}
+.seg button,.tog{min-height:38px;padding:0 12px;font-size:14px;background:transparent;color:var(--ink);border:1px solid var(--line)}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.tog{display:inline-flex;gap:8px;align-items:center}
+.tog i{width:16px;height:3px;border-radius:2px;display:inline-block}
+.tog[aria-pressed=false]{opacity:.45}
+.seg .tog[aria-pressed=true]{background:transparent;color:var(--ink);border-color:var(--ink)}
+.fig{position:relative;min-height:320px}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+svg text{font:13px Geist,system-ui,sans-serif;fill:var(--muted);paint-order:stroke;stroke:var(--panel);stroke-width:4px}
+.alt svg text{stroke:var(--bg)}
+svg text.dark{fill:var(--ink)}
+.unit{font-size:13px;color:var(--muted);margin:0 0 4px}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{padding:8px 6px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+th{font-weight:500;color:var(--muted)}
+th:first-child,td:first-child{text-align:left;white-space:normal}
+tr.hl td{font-weight:600}
+.sw{display:inline-block;width:12px;height:3px;border-radius:2px;margin-right:8px;vertical-align:middle}
+@media(max-width:600px){table{font-size:13px}th,td{padding:6px 4px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flex;justify-content:space-between;gap:12px;border:0;padding:3px 0}.stack td::before{content:attr(data-l);color:var(--muted)}}
+</style>
+<section class="band alt">
+  <div class="wrap">
+    <div class="sec-head"><h2 id="modelHead">Does the forest beat copying the last reading?</h2><p class="note" id="modelNote"></p></div>
+    <div class="panel">
+      <div class="chart-top"><div class="seg" id="weekBtns"></div><div class="seg" id="legend"></div></div>
+      <p class="unit">Wh per 10 minutes, appliances</p>
+      <div class="fig" id="weekFig" style="min-height:340px"></div>
+    </div>
+    <div class="split" style="margin-top:22px">
+      <div class="panel">
+        <h3>Test-month scores</h3>
+        <div class="scroll"><table class="stack" id="mtable"></table></div>
+        <p class="note" id="ciNote" style="margin-top:10px"></p>
+      </div>
+      <div class="panel">
+        <h3>R² week by week</h3>
+        <div class="scroll"><table id="wtable"></table></div>
+        <p class="note" style="margin-top:10px">One test month is a small sample: the spread across weeks shows how much a single R² can move.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<style>
+.imp3{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:22px}
+.irow{margin-bottom:12px;font-size:14px}
+.irow .ln{display:grid;grid-template-columns:minmax(0,1fr) 5.2em;gap:10px;align-items:center}
+.track{height:10px;background:var(--line);border-radius:5px;overflow:hidden}
+.track i{display:block;height:100%;background:var(--acc)}
+.irow .v{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.imp3 h3 small{display:block;font-weight:400;color:var(--muted);font-size:14px}
+</style>
+<section class="band">
+  <div class="wrap">
+    <div class="sec-head"><h2 id="impHead">What the forests actually use</h2><p class="note">Each bar is how much test R² falls when one group of inputs is shuffled together (grouped permutation importance). Shuffling a group breaks its link to the target while keeping its values; a bar near zero means the forest does not need that group.</p></div>
+    <div class="imp3" id="imp"></div>
+    <p id="randNote" style="margin-top:14px;max-width:85ch"></p>
+  </div>
+</section>
+
+<style>
+.two{display:grid;gap:22px}
+@media(min-width:980px){.two{grid-template-columns:minmax(0,1.25fr) minmax(0,1fr)}}
+.mrow{display:grid;grid-template-columns:5.5em minmax(0,1fr) 6.5em;gap:10px;align-items:center;font-size:14px;margin-bottom:8px}
+.mrow .v{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+</style>
+<section class="band alt">
+  <div class="wrap">
+    <div class="sec-head"><h2 id="patHead">When the house uses energy</h2><p class="note" id="patNote"></p></div>
+    <div class="two">
+      <div class="panel"><h3>Average use by weekday and hour</h3><p class="unit">Darker orange = more Wh per 10 minutes</p><div class="fig" id="heatFig" style="min-height:250px"></div></div>
+      <div class="panel"><h3>Average day</h3><div class="fig" id="hourFig" style="min-height:190px"></div><h3 style="margin-top:14px">Each month, scaled to 30 days</h3><div id="months"></div></div>
+    </div>
+  </div>
+</section>
+
+<section class="band">
+  <div class="wrap">
+    <div class="sec-head"><h2 id="anHead">Unusual for its hour, not just high</h2><p class="note" id="anNote"></p></div>
+    <div class="split">
+      <div class="panel">
+        <div class="chart-top"><h3 style="margin:0">Flags by hour of day, all readings</h3><div class="seg" id="anLegend"></div></div>
+        <div class="fig" id="anFig" style="min-height:280px"></div>
+        <p class="note" id="tieNote" style="margin-top:8px"></p>
+      </div>
+      <div class="panel">
+        <h3>Most surprising readings (99% rule)</h3>
+        <div class="scroll"><table class="stack" id="atable"></table></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<style>
+.bill{display:grid;gap:22px}
+@media(min-width:980px){.bill{grid-template-columns:minmax(0,1fr) minmax(0,1.7fr)}}
+.ctl{display:grid;gap:14px}
+.ctl label{font-size:15px}
+.ctl input[type=range]{width:100%;accent-color:var(--acc);height:36px}
+.rv{display:flex;justify-content:space-between;gap:10px}
+.rv output{font-variant-numeric:tabular-nums;white-space:nowrap}
+.read{display:grid;grid-template-columns:repeat(auto-fit,minmax(9em,1fr));border-top:1px solid var(--line)}
+.read .fig1 b{font-size:clamp(24px,2.6vw,32px)}
+.cliff{border-left:3px solid var(--acc);padding:6px 0 6px 12px;margin:14px 0 4px;font-size:15px}
+</style>
+<section class="band alt">
+  <div class="wrap">
+    <div class="sec-head"><h2>What this house would pay</h2><p class="note">Monthly use at the rate measured in the file, priced on real tariffs. Under Korean and Bangladeshi tiers the price depends only on the monthly total, so moving use to another hour saves nothing; only using less, or staying under a tier line, does.</p></div>
+    <div class="bill">
+      <div class="panel ctl">
+        <div><label for="country">Tariff</label><br><select id="country" style="width:100%"><option value="kr">South Korea, KEPCO residential (2026)</option><option value="bd">Bangladesh, residential slabs (June 2026)</option><option value="be">Belgium, flat price (about 2016)</option></select></div>
+        <div id="seasonBox" class="seg" role="group" aria-label="Korean season"><button data-s="other" aria-pressed="true">Other months</button><button data-s="summer" aria-pressed="false">July and August</button></div>
+        <label class="chk"><input type="checkbox" id="incl" checked> Include lights</label>
+        <div><div class="rv"><label for="cut">Cut the always-on load by</label><output id="cutV"></output></div><input type="range" id="cut" min="0" max="60" step="5" value="0"></div>
+        <div><div class="rv"><label for="shift">Move evening use (17:00 to 21:00) to night</label><output id="shiftV"></output></div><input type="range" id="shift" min="0" max="50" step="5" value="0"></div>
+        <label class="chk"><input type="checkbox" id="tou"> Price by time of use (hypothetical)</label>
+        <div id="touBox" class="seg" hidden><button data-r="2" aria-pressed="true">Peak 2× night</button><button data-r="4" aria-pressed="false">Peak 4× night</button></div>
+        <button class="ghost" id="reset">Reset</button>
+      </div>
+      <div class="panel">
+        <div class="read" id="readout"></div>
+        <div class="fig" id="tierFig" style="min-height:170px;margin-top:10px"></div>
+        <p class="cliff" id="cliff"></p>
+        <p class="note" id="tariffNote"></p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<style>
+.cols{display:grid;gap:26px}
+@media(min-width:900px){.cols{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
+.cols ul{margin:0;padding-left:20px}
+.cols li{margin-bottom:8px}
+.src li{font-size:14px}
+</style>
+<section class="band">
+  <div class="wrap cols">
+    <div>
+      <h2>What this app cannot do yet</h2>
+      <ul>
+        <li>It cannot name devices. The file has one “Appliances” total plus lights, so “which device costs most” needs smart plugs or disaggregation.</li>
+        <li>It replays one Belgian house from 2016; it is not connected to a live meter.</li>
+        <li>“Activity” is inferred from recent use, time, lights and humidity. Nothing in the data measures people directly; an occupancy sensor would.</li>
+        <li>Savings are what-if arithmetic, not measured. Feedback studies suggest about 2 to 4% on average.</li>
+        <li>The forests here are the page’s own and will differ slightly from scikit-learn runs.</li>
+      </ul>
+    </div>
+    <div class="src">
+      <h2>Where the numbers come from</h2>
+      <ul>
+        <li>Data: <a href="https://archive.ics.uci.edu/dataset/374/appliances+energy+prediction">UCI Appliances Energy Prediction</a>; <a href="https://orbi.umons.ac.be/bitstream/20.500.12907/23357/1/1-s2.0-S0378778816308970-main.pdf">Candanedo et al. 2017</a> (RF test R² 0.54, random split).</li>
+        <li>Same Jan–Apr / May split: <a href="https://escholarship.org/content/qt3s97155q/qt3s97155q.pdf">Chen 2025</a> (RF R² 0.594). Persistence and lag ablation: <a href="https://sciforum.net/paper/35045">Manzoor and Alkhwaldi 2026</a>.</li>
+        <li>Grouped permutation importance: <a href="https://scikit-learn.org/stable/modules/permutation_importance.html">scikit-learn</a>, <a href="https://arxiv.org/pdf/2007.04131.pdf">Molnar et al.</a>. Residual thresholds: <a href="https://arxiv.org/abs/2107.07511">Angelopoulos and Bates</a>.</li>
+        <li>Always-on load near 23% of household electricity: <a href="https://phius.org/sites/default/files/2022-04/home-idle-load-IP-NRDC.pdf">NRDC</a>. Feedback savings 1.9–3.9%: <a href="https://ideas.repec.org/p/hal/journl/hal-02500507.html">Buckley 2020</a>.</li>
+        <li>Tariffs: Korea via <a href="https://v.daum.net/v/20260713160513612">Asia Economy</a>; Bangladesh via <a href="https://bdnews24.com/bangladesh/e7c4b4a4b192">bdnews24</a>; Belgium via <a href="https://ec.europa.eu/newsroom/representations/redirection/item/608242/en/232">Eurostat</a>.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+</main>
+<script>
+/* Appliance energy analysis engine.
+   Runs in the browser and in Node. No dependencies.
+   Input: text of energydata_complete.csv (UCI Appliances Energy Prediction).
+   Output: patterns, baseline vs Random Forest vs lag-free forest, grouped
+   permutation importance, model-based anomaly flags, cost inputs. */
+(function (root) {
+  'use strict';
+
+  var INDOOR = [];
+  for (var k = 1; k <= 9; k++) { INDOOR.push('T' + k, 'RH_' + k); }
+  var OUTDOOR = ['T_out', 'Press_mm_hg', 'RH_out', 'Windspeed', 'Visibility', 'Tdewpoint'];
+  var RAW_FEATURES = ['lights'].concat(INDOOR, OUTDOOR);
+  var LAGS = ['lag10', 'lag60', 'avg60'];
+  var TIMEF = ['hour', 'dow', 'weekend'];
+  // Rooms (UCI variable list): 1 kitchen, 2 living room, 3 laundry, 4 office, 5 bathroom,
+  // 6 outside the north wall (on-site), 7 ironing room, 8 teenager room, 9 parents room.
+  var GROUPS = [
+    { name: 'Recent use', cols: LAGS },
+    { name: 'Time of day / week', cols: TIMEF },
+    { name: 'Lights', cols: ['lights'] },
+    { name: 'Wet-room humidity (kitchen, laundry, bathroom)', cols: ['RH_1', 'RH_3', 'RH_5'] },
+    { name: 'Other indoor sensors', cols: ['T1', 'T2', 'RH_2', 'T3', 'T4', 'RH_4', 'T5', 'T7', 'RH_7', 'T8', 'RH_8', 'T9', 'RH_9'] },
+    { name: 'On-site outdoor sensor (north wall)', cols: ['T6', 'RH_6'] },
+    { name: 'Airport weather (12 km away)', cols: OUTDOOR }
+  ];
+  var STEP = 600000; // 10 minutes in ms
+  var DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
+  /* ---------- CSV ---------- */
+  function makeSplitter(delim) {
+    return function (line) {
+      var out = [], cur = '', q = false;
+      for (var i = 0; i < line.length; i++) {
+        var c = line[i];
+        if (c === '"') { q = !q; continue; }
+        if (c === delim && !q) { out.push(cur.trim()); cur = ''; continue; }
+        cur += c;
+      }
+      out.push(cur.trim());
+      return out;
+    };
+  }
+
+  var ISO = /^(\d{4})-(\d{1,2})-(\d{1,2})[ T](\d{1,2}):(\d{2})(?::(\d{2}))?/;
+  var DMY = /^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2,4})[ T](\d{1,2}):(\d{2})(?::(\d{2}))?/;
+
+  function detectOrder(samples) {
+    for (var i = 0; i < samples.length; i++) {
+      var m = (samples[i] || '').match(DMY);
+      if (!m) continue;
+      if (+m[1] > 12) return 'dmy';
+      if (+m[2] > 12) return 'mdy';
+    }
+    return 'dmy';
+  }
+
+  function parseTime(s, order) {
+    var m = s.match(ISO);
+    if (m) return Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +(m[6] || 0));
+    m = s.match(DMY);
+    if (m) {
+      var y = +m[3]; if (y < 100) y += 2000;
+      var d = order === 'mdy' ? +m[2] : +m[1];
+      var mo = order === 'mdy' ? +m[1] : +m[2];
+      return Date.UTC(y, mo - 1, d, +m[4], +m[5], +(m[6] || 0));
+    }
+    return NaN;
+  }
+
+  function loadData(texts) {
+    var recs = new Map(), present = {}, dupes = 0, badRows = 0, files = 0;
+    texts.forEach(function (text) {
+      var lines = text.split(/\r?\n/);
+      var h = 0;
+      while (h < lines.length && !lines[h].trim()) h++;
+      if (h >= lines.length) return;
+      var first = lines[h].replace(/^﻿/, '');
+      var delim = first.split(';').length > first.split(',').length ? ';' : ',';
+      var num = delim === ';'
+        ? function (s) { return parseFloat(String(s).replace(',', '.')); }
+        : function (s) { return parseFloat(s); };
+      var split = makeSplitter(delim);
+      var lower = split(first).map(function (x) { return x.toLowerCase(); });
+      var iDate = lower.indexOf('date'), iY = lower.indexOf('appliances');
+      if (iDate < 0 || iY < 0) {
+        throw new Error('This file has no "date" and "Appliances" columns. Use energydata_complete.csv from the UCI dataset.');
+      }
+      files++;
+      var colIdx = {};
+      RAW_FEATURES.forEach(function (c) {
+        var j = lower.indexOf(c.toLowerCase());
+        if (j >= 0) { colIdx[c] = j; present[c] = (present[c] || 0) + 1; }
+      });
+      var samples = [];
+      for (var i = h + 1; i < lines.length && samples.length < 400; i++) {
+        if (lines[i].trim()) samples.push(split(lines[i])[iDate]);
+      }
+      var order = detectOrder(samples);
+      for (i = h + 1; i < lines.length; i++) {
+        var l = lines[i];
+        if (!l.trim()) continue;
+        var f = split(l);
+        var t = parseTime(f[iDate] || '', order);
+        var y = num(f[iY]);
+        if (!isFinite(t) || !isFinite(y)) { badRows++; continue; }
+        t = Math.round(t / 60000) * 60000;
+        if (recs.has(t)) { dupes++; continue; }
+        var rec = { y: y };
+        for (var c in colIdx) rec[c] = num(f[colIdx[c]]);
+        recs.set(t, rec);
+      }
+    });
+    var times = Array.from(recs.keys()).sort(function (a, b) { return a - b; });
+    var n = times.length;
+    if (n < 1000) throw new Error('Only ' + n + ' readings were found. The full UCI file has 19,735.');
+    var regular = 0;
+    for (var i2 = 1; i2 < n; i2++) if (times[i2] - times[i2 - 1] === STEP) regular++;
+    return {
+      times: times, recs: recs, dupes: dupes, badRows: badRows, files: files,
+      cols: RAW_FEATURES.filter(function (c) { return present[c] === files; }),
+      missingCols: RAW_FEATURES.filter(function (c) { return present[c] !== files; }),
+      regularShare: regular / (n - 1)
+    };
+  }
+
+  /* ---------- small stats ---------- */
+  function quantile(arr, q) {
+    var s = Array.prototype.slice.call(arr).filter(isFinite).sort(function (a, b) { return a - b; });
+    if (!s.length) return NaN;
+    var pos = (s.length - 1) * q, lo = Math.floor(pos), hi = Math.ceil(pos);
+    return s[lo] + (s[hi] - s[lo]) * (pos - lo);
+  }
+  function median(arr) { return quantile(arr, 0.5); }
+  function mean(arr) { var s = 0; for (var i = 0; i < arr.length; i++) s += arr[i]; return s / arr.length; }
+
+  function metrics(y, p, mask) {
+    var n = 0, ae = 0, se = 0, sy = 0, syy = 0;
+    for (var i = 0; i < y.length; i++) {
+      if (mask && !mask[i]) continue;
+      if (!isFinite(p[i])) continue;
+      var e = y[i] - p[i];
+      n++; ae += Math.abs(e); se += e * e; sy += y[i]; syy += y[i] * y[i];
+    }
+    var ss = syy - sy * sy / n;
+    return { n: n, mae: ae / n, rmse: Math.sqrt(se / n), r2: ss > 0 ? 1 - se / ss : NaN };
+  }
+
+  function mulberry32(a) {
+    return function () {
+      a |= 0; a = a + 0x6D2B79F5 | 0;
+      var t = Math.imul(a ^ a >>> 15, 1 | a);
+      t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+      return ((t ^ t >>> 14) >>> 0) / 4294967296;
+    };
+  }
+
+  /* ---------- patterns over all readings ---------- */
+  function patterns(data) {
+    var times = data.times, recs = data.recs, n = times.length;
+    var hSum = new Float64Array(24), hCnt = new Float64Array(24);
+    var hd = [], i, j;
+    for (i = 0; i < 7; i++) hd.push({ s: new Float64Array(24), c: new Float64Array(24) });
+    var daily = new Map(), months = new Map(), night = [], ys = new Float64Array(n), total = 0, evening = 0, lightsTotal = 0;
+    for (i = 0; i < n; i++) {
+      var t = times[i], y = recs.get(t).y, d = new Date(t);
+      var h = d.getUTCHours(), dow = (d.getUTCDay() + 6) % 7;
+      ys[i] = y; total += y;
+      var Lw = recs.get(t).lights; if (isFinite(Lw)) lightsTotal += Lw;
+      var mk = d.getUTCFullYear() * 12 + d.getUTCMonth(), mv = months.get(mk) || { s: 0, c: 0 };
+      mv.s += y; mv.c++; months.set(mk, mv);
+      hSum[h] += y; hCnt[h]++;
+      hd[dow].s[h] += y; hd[dow].c[h]++;
+      if (h >= 1 && h < 5) night.push(y);
+      if (h >= 17 && h < 21) evening += y;
+      var key = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
+      var dv = daily.get(key) || { s: 0, c: 0 };
+      dv.s += y; dv.c++; daily.set(key, dv);
+    }
+    var hourly = [];
+    for (i = 0; i < 24; i++) hourly.push(hCnt[i] ? hSum[i] / hCnt[i] : NaN);
+    var heat = hd.map(function (r) {
+      var row = [];
+      for (j = 0; j < 24; j++) row.push(r.c[j] ? r.s[j] / r.c[j] : NaN);
+      return row;
+    });
+    var peakHour = 0;
+    for (i = 1; i < 24; i++) if (hourly[i] > hourly[peakHour]) peakHour = i;
+    var nightMean = mean([hourly[1], hourly[2], hourly[3], hourly[4]]);
+    var dailyArr = [];
+    daily.forEach(function (v, key) { if (v.c >= 140) dailyArr.push({ t: key, kwh: v.s / 1000 }); });
+    dailyArr.sort(function (a, b) { return a.t - b.t; });
+    var monthArr = [], MN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    months.forEach(function (v, mk) {
+      monthArr.push({ key: mk, label: MN[mk % 12] + ' ' + Math.floor(mk / 12), days: v.c / 144, kwh: v.s / 1000, kwhPer30: v.s / 1000 / (v.c / 144) * 30 });
+    });
+    monthArr.sort(function (a, b) { return a.key - b.key; });
+    var baseWh = median(night); // Wh per 10 min while the house is asleep
+    var spanDays = (times[n - 1] - times[0]) / 86400000 + 1 / 144;
+    var cut95 = quantile(ys, 0.95);
+    var above = 0, atOrAbove = 0;
+    for (i = 0; i < n; i++) { if (ys[i] > cut95) above++; if (ys[i] >= cut95) atOrAbove++; }
+    return {
+      n: n, start: times[0], end: times[n - 1], spanDays: spanDays,
+      meanWh: total / n, medianWh: median(ys), totalKWh: total / 1000,
+      kwhPerDay: total / 1000 / spanDays, lightsKWhPerDay: lightsTotal / 1000 / spanDays, months: monthArr,
+      hourly: hourly, heat: heat, days: DAYS, daily: dailyArr,
+      peakHour: peakHour, peakMean: hourly[peakHour], nightMean: nightMean,
+      peakToNight: hourly[peakHour] / nightMean,
+      baseWh: baseWh, baseWatts: baseWh * 6,
+      alwaysOnShare: Math.min(1, baseWh * n / total),
+      eveningShare: evening / total,
+      top5: { cutoff: cut95, above: above, atOrAbove: atOrAbove, expected: Math.round(0.05 * n) },
+      dupes: data.dupes, badRows: data.badRows, regularShare: data.regularShare,
+      missingCols: data.missingCols
+    };
+  }
+
+  /* ---------- feature table ---------- */
+  function buildTable(data) {
+    var times = data.times, recs = data.recs, raw = data.cols;
+    var names = LAGS.concat(TIMEF, raw);
+    var cols = names.map(function () { return []; }), T = [], Y = [], dropped = 0;
+    for (var a = 0; a < times.length; a++) {
+      var t = times[a], r = recs.get(t);
+      var s = 0, ok = true, p1 = null, p6 = null;
+      for (var k = 1; k <= 6; k++) {
+        var p = recs.get(t - k * STEP);
+        if (!p) { ok = false; break; }
+        if (k === 1) p1 = p;
+        if (k === 6) p6 = p;
+        s += p.y;
+      }
+      if (!ok) { dropped++; continue; }
+      var d = new Date(t), dow = (d.getUTCDay() + 6) % 7;
+      var vals = [p1.y, p6.y, s / 6, d.getUTCHours() + d.getUTCMinutes() / 60, dow, dow >= 5 ? 1 : 0];
+      for (var c = 0; c < raw.length; c++) vals.push(r[raw[c]]);
+      var bad = false;
+      for (c = 0; c < vals.length; c++) if (!isFinite(vals[c])) { bad = true; break; }
+      if (bad) { dropped++; continue; }
+      T.push(t); Y.push(r.y);
+      for (c = 0; c < vals.length; c++) cols[c].push(vals[c]);
+    }
+    return {
+      names: names,
+      X: cols.map(function (c) { return Float64Array.from(c); }),
+      y: Float64Array.from(Y), t: Float64Array.from(T), dropped: dropped
+    };
+  }
+
+  function monthKey(ms) { var d = new Date(ms); return d.getUTCFullYear() * 12 + d.getUTCMonth(); }
+
+  function splitByLastMonth(t) {
+    var n = t.length, last = monthKey(t[n - 1]), train = [], test = [];
+    for (var i = 0; i < n; i++) (monthKey(t[i]) === last ? test : train).push(i);
+    var how = 'last calendar month';
+    if (test.length < 500 || train.length < n * 0.5) {
+      var cut = Math.floor(n * 0.8);
+      train = []; test = [];
+      for (i = 0; i < n; i++) (i < cut ? train : test).push(i);
+      how = 'last 20% of readings';
+    }
+    return { train: Int32Array.from(train), test: Int32Array.from(test), how: how };
+  }
+
+  /* ---------- binning ---------- */
+  var MAX_BINS = 128;
+  function makeEdges(values) {
+    var s = Float64Array.from(values).sort(), uniq = [], edges = [], i;
+    for (i = 0; i < s.length; i++) if (i === 0 || s[i] !== s[i - 1]) uniq.push(s[i]);
+    if (uniq.length <= MAX_BINS) {
+      for (i = 0; i < uniq.length - 1; i++) edges.push((uniq[i] + uniq[i + 1]) / 2);
+    } else {
+      for (var q = 1; q < MAX_BINS; q++) {
+        var v = s[Math.floor(q * s.length / MAX_BINS)];
+        if (!edges.length || v > edges[edges.length - 1]) edges.push(v);
+      }
+    }
+    return edges;
+  }
+  function binColumn(values, edges) {
+    var out = new Uint8Array(values.length);
+    for (var i = 0; i < values.length; i++) {
+      var v = values[i], lo = 0, hi = edges.length;
+      while (lo < hi) { var mid = (lo + hi) >> 1; if (v <= edges[mid]) hi = mid; else lo = mid + 1; }
+      out[i] = lo;
+    }
+    return out;
+  }
+
+  /* ---------- Random Forest (histogram splits) ---------- */
+  function buildTree(cols, nb, y, idx0, o, rng) {
+    var F = cols.length, cap = 2048, count = 0;
+    var feat = new Int16Array(cap), thr = new Uint8Array(cap), left = new Int32Array(cap),
+      right = new Int32Array(cap), val = new Float64Array(cap);
+    function grow() {
+      cap *= 2;
+      var a = new Int16Array(cap); a.set(feat); feat = a;
+      var b = new Uint8Array(cap); b.set(thr); thr = b;
+      var c = new Int32Array(cap); c.set(left); left = c;
+      var d = new Int32Array(cap); d.set(right); right = d;
+      var e = new Float64Array(cap); e.set(val); val = e;
+    }
+    function newNode() { if (count >= cap) grow(); feat[count] = -1; return count++; }
+    var cnt = new Float64Array(256), sum = new Float64Array(256);
+    var fIdx = new Int32Array(F);
+    for (var j = 0; j < F; j++) fIdx[j] = j;
+    var stack = [[idx0, 0, newNode()]];
+    while (stack.length) {
+      var top = stack.pop(), idx = top[0], depth = top[1], id = top[2], n = idx.length;
+      var s = 0, kk;
+      for (kk = 0; kk < n; kk++) s += y[idx[kk]];
+      val[id] = s / n;
+      if (depth >= o.maxDepth || n < 2 * o.minLeaf) continue;
+      for (j = 0; j < o.mtry; j++) {
+        var r = j + Math.floor(rng() * (F - j)), tmp = fIdx[j];
+        fIdx[j] = fIdx[r]; fIdx[r] = tmp;
+      }
+      var parent = s * s / n, bestGain = 1e-9, bestF = -1, bestT = 0;
+      for (var jj = 0; jj < o.mtry; jj++) {
+        var f = fIdx[jj], col = cols[f], B = nb[f], b;
+        for (b = 0; b < B; b++) { cnt[b] = 0; sum[b] = 0; }
+        for (kk = 0; kk < n; kk++) { var ii = idx[kk], bb = col[ii]; cnt[bb]++; sum[bb] += y[ii]; }
+        var cl = 0, sl = 0;
+        for (b = 0; b < B - 1; b++) {
+          if (cnt[b] === 0) continue;
+          cl += cnt[b]; sl += sum[b];
+          if (cl < o.minLeaf) continue;
+          var cr = n - cl;
+          if (cr < o.minLeaf) break;
+          var sr = s - sl, g = sl * sl / cl + sr * sr / cr - parent;
+          if (g > bestGain) { bestGain = g; bestF = f; bestT = b; }
+        }
+      }
+      if (bestF < 0) continue;
+      var bc = cols[bestF], nl = 0;
+      for (kk = 0; kk < n; kk++) if (bc[idx[kk]] <= bestT) nl++;
+      var L = new Int32Array(nl), R = new Int32Array(n - nl), a2 = 0, c2 = 0;
+      for (kk = 0; kk < n; kk++) { var i3 = idx[kk]; if (bc[i3] <= bestT) L[a2++] = i3; else R[c2++] = i3; }
+      var li = newNode(), ri = newNode();
+      feat[id] = bestF; thr[id] = bestT; left[id] = li; right[id] = ri;
+      stack.push([L, depth + 1, li], [R, depth + 1, ri]);
+    }
+    return {
+      feat: feat.slice(0, count), thr: thr.slice(0, count), left: left.slice(0, count),
+      right: right.slice(0, count), val: val.slice(0, count)
+    };
+  }
+
+  function predictRow(tree, cols, i) {
+    var id = 0, f = tree.feat;
+    while (f[id] >= 0) id = cols[f[id]][i] <= tree.thr[id] ? tree.left[id] : tree.right[id];
+    return tree.val[id];
+  }
+
+  function predictForest(forest, cols, n) {
+    var out = new Float64Array(n), T = forest.trees.length;
+    for (var t = 0; t < T; t++) for (var i = 0; i < n; i++) out[i] += predictRow(forest.trees[t], cols, i);
+    for (i = 0; i < n; i++) out[i] /= T;
+    return out;
+  }
+
+  async function trainForest(cols, nb, y, opt, onTree) {
+    var N = y.length, F = cols.length, rng = mulberry32(opt.seed || 42);
+    var o = {
+      maxDepth: opt.maxDepth || 20, minLeaf: opt.minLeaf || 2,
+      mtry: Math.max(1, Math.min(F, opt.mtry || Math.round(F / 3)))
+    };
+    var trees = [], oobSum = new Float64Array(N), oobCnt = new Uint16Array(N), inbag = new Uint8Array(N);
+    for (var t = 0; t < opt.nTrees; t++) {
+      inbag.fill(0);
+      var idx = new Int32Array(N);
+      for (var k = 0; k < N; k++) { var i = Math.floor(rng() * N); idx[k] = i; inbag[i] = 1; }
+      var tree = buildTree(cols, nb, y, idx, o, rng);
+      trees.push(tree);
+      for (i = 0; i < N; i++) if (!inbag[i]) { oobSum[i] += predictRow(tree, cols, i); oobCnt[i]++; }
+      if (onTree) await onTree(t + 1, opt.nTrees);
+    }
+    var oob = new Float64Array(N);
+    for (i = 0; i < N; i++) oob[i] = oobCnt[i] ? oobSum[i] / oobCnt[i] : NaN;
+    return { trees: trees, oob: oob };
+  }
+
+  /* grouped permutation importance: shuffle a whole group of columns together,
+     measure how much test R² falls. */
+  function groupImportance(forest, cols, names, y, rng, reps) {
+    var n = y.length, base = metrics(y, predictForest(forest, cols, n)).r2, out = [];
+    GROUPS.forEach(function (g) {
+      var gi = [];
+      names.forEach(function (nm, j) { if (g.cols.indexOf(nm) >= 0) gi.push(j); });
+      if (!gi.length) return;
+      var drop = 0;
+      for (var r = 0; r < reps; r++) {
+        var perm = new Int32Array(n), i;
+        for (i = 0; i < n; i++) perm[i] = i;
+        for (i = n - 1; i > 0; i--) { var j = Math.floor(rng() * (i + 1)), tmp = perm[i]; perm[i] = perm[j]; perm[j] = tmp; }
+        var c2 = cols.slice();
+        gi.forEach(function (j) {
+          var src = cols[j], dst = new Uint8Array(n);
+          for (var k = 0; k < n; k++) dst[k] = src[perm[k]];
+          c2[j] = dst;
+        });
+        drop += base - metrics(y, predictForest(forest, c2, n)).r2;
+      }
+      out.push({ group: g.name, drop: drop / reps, nCols: gi.length });
+    });
+    out.sort(function (a, b) { return b.drop - a.drop; });
+    return { baseR2: base, groups: out };
+  }
+
+  function pick(arr, idx) {
+    var o = new Float64Array(idx.length);
+    for (var k = 0; k < idx.length; k++) o[k] = arr[idx[k]];
+    return o;
+  }
+
+  /* ---------- full analysis ---------- */
+  async function analyze(texts, opt, progress) {
+    opt = opt || {};
+    var nTrees = opt.nTrees || 100, runRandom = opt.randomCheck !== false;
+    var say = progress || function () { return Promise.resolve(); };
+    await say('Reading the file', 0.02);
+    var data = loadData(texts);
+    var pat = patterns(data);
+    var tab = buildTable(data);
+    var names = tab.names, i;
+    var split = splitByLastMonth(tab.t);
+    var keep = [], allCols = [];
+    names.forEach(function (nm, j) { allCols.push(j); if (LAGS.indexOf(nm) < 0) keep.push(j); });
+    var nJobs = runRandom ? 3 : 2, job = 0;
+
+    async function fitEval(trainIdx, testIdx, cols, seed, label) {
+      var lo = 0.05 + 0.8 * job / nJobs, span = 0.8 / nJobs; job++;
+      var trY = pick(tab.y, trainIdx), teY = pick(tab.y, testIdx), trB = [], teB = [], nb = [];
+      cols.forEach(function (j) {
+        var tr = pick(tab.X[j], trainIdx), te = pick(tab.X[j], testIdx), e = makeEdges(tr);
+        trB.push(binColumn(tr, e)); teB.push(binColumn(te, e)); nb.push(e.length + 1);
+      });
+      await say(label, lo);
+      var forest = await trainForest(trB, nb, trY, { nTrees: nTrees, seed: seed }, function (k, T) {
+        return (k % 5 === 0 || k === T) ? say(label + ': tree ' + k + ' of ' + T, lo + span * k / T) : null;
+      });
+      return {
+        forest: forest, pred: predictForest(forest, teB, teY.length), teB: teB, trY: trY, teY: teY,
+        names: cols.map(function (j) { return names[j]; })
+      };
+    }
+
+    var full = await fitEval(split.train, split.test, allCols, 7, 'Forest 1 of ' + nJobs + ': with recent use');
+    var nolag = await fitEval(split.train, split.test, keep, 11, 'Forest 2 of ' + nJobs + ': without recent use');
+    var rnd = null;
+    if (runRandom) {
+      var rr = mulberry32(5), order = [];
+      for (i = 0; i < tab.y.length; i++) order.push(i);
+      for (i = order.length - 1; i > 0; i--) { var j2 = Math.floor(rr() * (i + 1)), tm = order[i]; order[i] = order[j2]; order[j2] = tm; }
+      var cutR = Math.floor(order.length * 0.75);
+      var rTrain = Int32Array.from(order.slice(0, cutR)).sort(), rTest = Int32Array.from(order.slice(cutR)).sort();
+      rnd = await fitEval(rTrain, rTest, keep, 13, 'Forest 3 of 3: random-split check (no recent use)');
+    }
+
+    await say('Scoring the models', 0.86);
+    var teY = full.teY, trY = full.trY, nTest = teY.length;
+    var teT = pick(tab.t, split.test), trT = pick(tab.t, split.train);
+    var pBase = pick(tab.X[names.indexOf('lag10')], split.test);
+    var pDay = new Float64Array(nTest);
+    for (i = 0; i < nTest; i++) { var prev = data.recs.get(teT[i] - 86400000); pDay[i] = prev ? prev.y : NaN; }
+    var spikeCut = quantile(trY, 0.9);
+    var spike = new Uint8Array(nTest), quiet = new Uint8Array(nTest);
+    for (i = 0; i < nTest; i++) { if (teY[i] > spikeCut) spike[i] = 1; else quiet[i] = 1; }
+    function block(p) { return { all: metrics(teY, p), spike: metrics(teY, p, spike), quiet: metrics(teY, p, quiet) }; }
+    var preds = { baseline: pBase, yesterday: pDay, full: full.pred, nolag: nolag.pred };
+    var models = {};
+    Object.keys(preds).forEach(function (k) { models[k] = block(preds[k]); });
+    models.skillFull = 1 - models.full.all.rmse / models.baseline.all.rmse;
+    models.skillNoLag = 1 - models.nolag.all.rmse / models.baseline.all.rmse;
+    models.skillFullVsYesterday = 1 - models.full.all.rmse / models.yesterday.all.rmse;
+
+    // R² by week of the test month and a bootstrap over test days
+    var weeks = [], t0 = teT[0];
+    for (var w = 0; ; w++) {
+      var m = new Uint8Array(nTest), cnt = 0;
+      for (i = 0; i < nTest; i++) if (Math.floor((teT[i] - t0) / (7 * 86400000)) === w) { m[i] = 1; cnt++; }
+      if (!cnt) break;
+      if (cnt < 288) continue;
+      var wk = { start: t0 + w * 7 * 86400000, n: cnt };
+      Object.keys(preds).forEach(function (k) { wk[k] = metrics(teY, preds[k], m).r2; });
+      weeks.push(wk);
+    }
+    var dayOf = new Int32Array(nTest), dayKeys = new Map();
+    for (i = 0; i < nTest; i++) {
+      var dk = Math.floor(teT[i] / 86400000);
+      if (!dayKeys.has(dk)) dayKeys.set(dk, dayKeys.size);
+      dayOf[i] = dayKeys.get(dk);
+    }
+    var D = dayKeys.size, mk2 = ['baseline', 'full', 'nolag'];
+    var dn = new Float64Array(D), dsy = new Float64Array(D), dsyy = new Float64Array(D), dse = {};
+    mk2.forEach(function (k) { dse[k] = new Float64Array(D); });
+    for (i = 0; i < nTest; i++) {
+      var dd = dayOf[i]; dn[dd]++; dsy[dd] += teY[i]; dsyy[dd] += teY[i] * teY[i];
+      mk2.forEach(function (k) { var e = teY[i] - preds[k][i]; dse[k][dd] += e * e; });
+    }
+    var br = mulberry32(21), boot = {};
+    mk2.forEach(function (k) { boot[k] = []; });
+    for (var rep = 0; rep < 500; rep++) {
+      var sn = 0, sy = 0, syy = 0, se = { baseline: 0, full: 0, nolag: 0 };
+      for (var q2 = 0; q2 < D; q2++) {
+        var pick2 = Math.floor(br() * D);
+        sn += dn[pick2]; sy += dsy[pick2]; syy += dsyy[pick2];
+        mk2.forEach(function (k) { se[k] += dse[k][pick2]; });
+      }
+      mk2.forEach(function (k) { boot[k].push(1 - se[k] / (syy - sy * sy / sn)); });
+    }
+    var ci = {};
+    mk2.forEach(function (k) { ci[k] = [quantile(boot[k], 0.025), quantile(boot[k], 0.975)]; });
+
+    await say('Measuring what each input group is worth', 0.9);
+    var rng = mulberry32(99);
+    var importance = {
+      full: groupImportance(full.forest, full.teB, full.names, teY, rng, 3),
+      nolag: groupImportance(nolag.forest, nolag.teB, nolag.names, teY, rng, 3)
+    };
+    var randomCheck = null;
+    if (rnd) {
+      importance.random = groupImportance(rnd.forest, rnd.teB, rnd.names, rnd.teY, rng, 3);
+      randomCheck = { all: metrics(rnd.teY, rnd.pred), trainN: rnd.trY.length, testN: rnd.teY.length };
+    }
+
+    await say('Finding readings that are unusual for their hour', 0.96);
+    // "expected" = lag-free forest: normal use for this time and these conditions.
+    // Threshold = a quantile of out-of-bag residuals on the training months.
+    var resTrain = [];
+    for (i = 0; i < trY.length; i++) if (isFinite(nolag.forest.oob[i])) resTrain.push(trY[i] - nolag.forest.oob[i]);
+    var thr = { q95: quantile(resTrain, 0.95), q99: quantile(resTrain, 0.99) };
+    var rows = [];
+    for (i = 0; i < trY.length; i++) if (isFinite(nolag.forest.oob[i])) rows.push({ t: trT[i], y: trY[i], e: nolag.forest.oob[i], set: 'train' });
+    for (i = 0; i < nTest; i++) rows.push({ t: teT[i], y: teY[i], e: nolag.pred[i], set: 'test' });
+    var hm95 = new Float64Array(24), hm99 = new Float64Array(24), ht5 = new Float64Array(24);
+    var f95 = 0, f99 = 0, top5 = 0, both = 0, ex95 = 0, test95 = 0, testN = 0, list = [];
+    rows.forEach(function (r) {
+      var h = new Date(r.t).getUTCHours(), ex = r.y - r.e;
+      var a95 = ex > thr.q95, a99 = ex > thr.q99, t5 = r.y > pat.top5.cutoff;
+      if (r.set === 'test') { testN++; if (a95) test95++; }
+      if (a95) { f95++; hm95[h]++; ex95 += ex; }
+      if (a99) { f99++; hm99[h]++; list.push({ t: r.t, y: r.y, e: r.e, ex: ex, set: r.set }); }
+      if (t5) { top5++; ht5[h]++; }
+      if (a95 && t5) both++;
+    });
+    list.sort(function (a, b) { return b.ex - a.ex; });
+
+    var testSeries = [];
+    for (i = 0; i < nTest; i++) testSeries.push({ t: teT[i], y: teY[i], base: pBase[i], full: full.pred[i], nolag: nolag.pred[i] });
+
+    await say('Done', 1);
+    return {
+      patterns: pat,
+      setup: {
+        nTrees: nTrees, features: names, featuresNoLag: nolag.names, split: split.how,
+        trainN: trY.length, testN: nTest, trainStart: trT[0], trainEnd: trT[trT.length - 1],
+        testStart: teT[0], testEnd: teT[nTest - 1], droppedForLags: tab.dropped, spikeCut: spikeCut
+      },
+      models: models, weeks: weeks, ci: ci, importance: importance, randomCheck: randomCheck,
+      anomalies: {
+        thr: thr, scored: rows.length, flags95: f95, flags99: f99, top5Flags: top5, overlap95: both,
+        testRate95: test95 / testN, excessKWhPer30: ex95 / 1000 / (rows.length / 144) * 30,
+        byHourModel95: Array.from(hm95), byHourModel99: Array.from(hm99), byHourTop5: Array.from(ht5),
+        top: list.slice(0, 12)
+      },
+      testSeries: testSeries
+    };
+  }
+
+  var api = {
+    analyze: analyze, loadData: loadData, patterns: patterns, buildTable: buildTable,
+    metrics: metrics, quantile: quantile, trainForest: trainForest, predictForest: predictForest,
+    makeEdges: makeEdges, binColumn: binColumn, GROUPS: GROUPS
+  };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else root.EnergyEngine = api;
+})(typeof window !== 'undefined' ? window : this);
+</script>
+<script>
+{
+const E = window.EnergyEngine;
+const MN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const DN = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const DAY = 86400000;
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const ok = x => typeof x === 'number' && Number.isFinite(x);
+const num = (x, d = 0) => ok(x) ? x.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }) : '–';
+const pct = (x, d = 0) => ok(x) ? num(x * 100, d) + '%' : '–';
+const r2s = x => ok(x) ? x.toFixed(2) : '–';
+const day = ms => { const d = new Date(ms); return MN[d.getUTCMonth()] + ' ' + d.getUTCDate(); };
+const dayY = ms => day(ms) + ', ' + new Date(ms).getUTCFullYear();
+const hhmm = ms => { const d = new Date(ms); return String(d.getUTCHours()).padStart(2, '0') + ':' + String(d.getUTCMinutes()).padStart(2, '0'); };
+const KEY = 'appliance-watchdog:last';
+let R = null, META = null, weekIdx = 0, season = 'other', ratio = 2;
+const show = { y: true, full: true, base: true, nolag: false };
+const SER = [['y', 'Actual', 'var(--ink)'], ['full', 'Forest with recent use', 'var(--acc)'], ['base', 'Copy last reading', 'var(--muted)'], ['nolag', 'Forest without recent use', 'var(--blue)']];
+
+function axis(vmax, n = 4) {
+  const raw = (vmax > 0 ? vmax : 1) / n, p = 10 ** Math.floor(Math.log10(raw));
+  const step = [1, 2, 2.5, 5, 10].map(m => m * p).find(s => s >= raw);
+  const max = Math.ceil((vmax > 0 ? vmax : 1) / step) * step, t = [];
+  for (let v = 0; v <= max + 1e-9; v += step) t.push(+v.toFixed(6));
+  return { max, t };
+}
+function chart(el, draw) {
+  el._draw = draw;
+  if (!el._ro) { el._ro = new ResizeObserver(() => { if (el._draw) el._draw(el); }); el._ro.observe(el); }
+  draw(el);
+}
+const svg = (el, W, H, body, label) => { el.innerHTML = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(label)}">${body}</svg>`; };
+
+/* ---------- tariffs ---------- */
+const TARIFF = {
+  kr: {
+    money: v => '₩' + num(v), rates: [120.0, 214.6, 307.3], unit: '₩',
+    bands: s => s === 'summer' ? [300, 450] : [200, 400],
+    bill(k, s) {
+      const [a, b] = this.bands(s), r = this.rates;
+      const base = k <= a ? 910 : k <= b ? 1600 : 7300;
+      const en = Math.min(k, a) * r[0] + Math.max(0, Math.min(k, b) - a) * r[1] + Math.max(0, k - b) * r[2];
+      const sub = base + en + k * 14; // + 9 KRW/kWh climate, + 5 KRW/kWh fuel adjustment
+      const fund = Math.floor(sub * 0.027 / 10) * 10;
+      return Math.floor((sub * 1.1 + fund) / 10) * 10;
+    },
+    note: 'Korea: base charge 910 / 1,600 / 7,300 KRW by tier, energy 120.0 / 214.6 / 307.3 KRW per kWh, plus 9 KRW/kWh climate and 5 KRW/kWh fuel adjustment, 10% VAT and a 2.7% fund. Check: 450 kWh in summer gives 85,740 KRW, as reported. Rates are from July 2026 news reports, not the KEPCO page; other-month energy rates are assumed equal to summer.'
+  },
+  bd: {
+    money: v => '৳' + num(v), rates: [5.26, 8.50, 9.10, 9.62, 15.01, 17.35], unit: '৳',
+    bands: () => [75, 200, 300, 400, 600],
+    bill(k) {
+      if (k <= 50) return k * 4.63;
+      let prev = 0, c = 0;
+      [75, 200, 300, 400, 600, Infinity].forEach((L, i) => { if (k > prev) c += (Math.min(k, L) - prev) * this.rates[i]; prev = L; });
+      return c;
+    },
+    note: 'Bangladesh: energy charge only, charged slab by slab (assumed). The 4.63 BDT lifeline rate applies only up to 50 kWh. Demand charge, meter rent and VAT are not included. Rates from June 2026 news reports after BERC’s rollback, not the BERC order.'
+  },
+  be: {
+    money: v => '€' + num(v, 2), rates: [0.25], unit: '€', bands: () => [], bill: k => k * 0.25,
+    note: 'Belgium: about 0.25 EUR per kWh, all taxes included, interpolated from Eurostat (0.235 in 2015, 0.280 in early 2017).'
+  }
+};
+
+/* ---------- loading and running ---------- */
+function setBusy(b) {
+  ['#file', '#sample', '#trees', '#rcheck'].forEach(s => { $(s).disabled = b; });
+  $('#prog').hidden = !b && !$('#pmsg').textContent;
+}
+function fail(msg) { const e = $('#err'); e.textContent = msg; e.hidden = false; }
+
+async function run(texts, meta) {
+  $('#err').hidden = true; $('#pmsg').textContent = 'Starting'; $('#pbar').style.width = '0%';
+  setBusy(true);
+  try {
+    const opt = { nTrees: +$('#trees').value, randomCheck: $('#rcheck').checked };
+    const t0 = performance.now();
+    const res = await E.analyze(texts, opt, (msg, p) => {
+      $('#pmsg').textContent = msg; $('#pbar').style.width = (p * 100).toFixed(1) + '%';
+      return new Promise(r => setTimeout(r, 0));
+    });
+    meta.seconds = (performance.now() - t0) / 1000;
+    R = res; META = meta;
+    $('#pmsg').textContent = `Finished in ${num(meta.seconds, 1)} s.`;
+    try { localStorage.setItem(KEY, JSON.stringify({ meta, R })); } catch (e) { /* storage may be unavailable */ }
+    render();
+    $('#findings').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  } catch (e) {
+    fail(e && e.message ? e.message : String(e));
+  } finally { setBusy(false); }
+}
+
+async function handleFiles(list) {
+  const files = [...list];
+  if (!files.length) return;
+  try {
+    const texts = await Promise.all(files.map(f => f.text()));
+    run(texts, { name: files.map(f => f.name).join(' + '), sample: false, when: Date.now() });
+  } catch (e) { fail('Could not read that file: ' + (e.message || e)); }
+}
+
+function makeSample() {
+  let s = 20260808;
+  const rnd = () => (s = s * 16807 % 2147483647) / 2147483647;
+  const gauss = () => Math.sqrt(-2 * Math.log(rnd() || 1e-9)) * Math.cos(2 * Math.PI * rnd());
+  const cols = ['date', 'Appliances', 'lights'];
+  for (let k = 1; k <= 9; k++) cols.push('T' + k, 'RH_' + k);
+  cols.push('T_out', 'Press_mm_hg', 'RH_out', 'Windspeed', 'Visibility', 'Tdewpoint', 'rv1', 'rv2');
+  const lines = [cols.map(c => `"${c}"`).join(',')];
+  const n = 19735, t0 = Date.UTC(2016, 0, 11, 17);
+  let act = 0, spike = 0, left = 0, To = 5, Ro = 80, P = 755, Wd = 4, V = 40;
+  const drift = Array(18).fill(0);
+  for (let i = 0; i < n; i++) {
+    const t = t0 + i * 600000, d = new Date(t), h = d.getUTCHours() + d.getUTCMinutes() / 60, wk = d.getUTCDay() % 6 === 0;
+    const prof = (30 + 120 * Math.exp(-((h - 18) ** 2) / 2) + 60 * Math.exp(-((h - 8) ** 2) / 1.5) + 30 * Math.exp(-((h - 13) ** 2) / 3)) * (wk ? 1.15 : 1);
+    act = 0.85 * act + 25 * gauss();
+    if (left > 0) left--; else {
+      spike = 0;
+      const p = 0.004 + 0.03 * Math.exp(-((h - 18) ** 2) / 3) + 0.015 * Math.exp(-((h - 8) ** 2) / 2);
+      if (rnd() < p) { spike = 150 + 450 * rnd(); left = Math.floor(-Math.log(rnd() || 1e-9) * 2.5); }
+    }
+    if (i % 6 === 0) { To += 0.12 * gauss(); Ro = Math.min(100, Math.max(30, Ro + 0.2 * gauss())); P += 0.3 * gauss(); Wd = Math.abs(Wd + 0.06 * gauss()); V = Math.min(66, Math.max(1, V + 0.3 * gauss())); }
+    const tout = To + 4 * Math.sin(2 * Math.PI * h / 24) + 10 * i / n;
+    const y = Math.min(1080, Math.max(10, Math.round((prof + act + spike - 0.8 * (tout - 10)) / 10) * 10));
+    const lp = 0.05 + 0.6 * Math.exp(-((h - 19.5) ** 2) / 4) + 0.3 * Math.exp(-((h - 7.5) ** 2));
+    const lights = rnd() < lp ? 10 * (1 + Math.floor(rnd() * 3)) : 0;
+    const row = [`"${d.toISOString().slice(0, 19).replace('T', ' ')}"`, y, lights];
+    for (let k = 0; k < 9; k++) {
+      drift[2 * k] += 0.002 * gauss(); drift[2 * k + 1] += 0.01 * gauss();
+      let T = 20 + (k - 4) * 0.4 + 0.15 * (tout - 10) + drift[2 * k], H = 40 + drift[2 * k + 1];
+      if (k === 5) { T = tout + 0.5; H = Ro; }
+      if (k === 0) T += 0.0015 * spike;
+      if (k === 4) H += 0.006 * spike;
+      row.push(T.toFixed(3), H.toFixed(3));
+    }
+    const rv = (50 * rnd()).toFixed(6);
+    row.push(tout.toFixed(2), P.toFixed(2), Ro.toFixed(2), Wd.toFixed(2), V.toFixed(2), (tout - (100 - Ro) / 5).toFixed(2), rv, rv);
+    lines.push(row.join(','));
+  }
+  return lines.join('\n');
+}
+
+/* ---------- rendering ---------- */
+function weeks() {
+  const s0 = Math.floor(R.setup.testStart / DAY) * DAY, out = [];
+  for (let s = s0; s <= R.setup.testEnd; s += 7 * DAY) out.push({ s, e: s + 7 * DAY });
+  return out;
+}
+
+function render() {
+  if (!R) return;
+  $('#empty').hidden = true; $('#results').hidden = false;
+  $('#sampleBanner').hidden = !META.sample;
+  const P = R.patterns, M = R.models, S = R.setup;
+  const full = M.full.all.r2, nol = M.nolag.all.r2, base = M.baseline.all.r2;
+  const testLabel = `${day(S.testStart)} to ${day(S.testEnd)}`;
+  let head;
+  if (!(M.skillFull > 0.02)) head = 'The forest does not beat “copy the last reading”';
+  else if (full - nol > nol) head = 'The forest beats “copy the last reading”, but most of its accuracy comes from recent use';
+  else head = 'The forest beats “copy the last reading”, and most of its accuracy comes from time and sensors';
+  $('#headline').textContent = head;
+  $('#subline').textContent = `Tested on ${testLabel} (${num(S.testN)} readings the forests never saw). R² is ${r2s(full)} with recent use (95% range ${r2s(R.ci.full[0])} to ${r2s(R.ci.full[1])}), ${r2s(nol)} without it, and ${r2s(base)} for simply copying the last reading.`;
+  let miss = P.missingCols.length ? ` Missing columns: ${esc(P.missingCols.join(', '))}.` : '';
+  if (P.regularShare < 0.95) miss += ` <strong>Warning: only ${pct(P.regularShare)} of readings are 10 minutes apart, so recent-use inputs are missing for many rows. Load energydata_complete.csv, or training.csv and testing.csv together.</strong>`;
+  $('#dataline').innerHTML = `${esc(META.name)}: ${num(P.n)} readings, ${dayY(P.start)} to ${dayY(P.end)}. ${num(P.dupes)} duplicate and ${num(P.badRows)} unreadable rows, ${pct(P.regularShare, 1)} at 10-minute steps. rv1 and rv2 not used. ${num(S.nTrees)} trees per forest, run in ${num(META.seconds, 1)} s${META.restored ? ', restored from this browser' : ''}.${miss}`;
+  const k0 = P.kwhPerDay * 30;
+  const figs = [
+    [`R² ${r2s(full)}`, 'forest with recent use, test month', true],
+    [pct(Math.abs(M.skillFull)), (M.skillFull >= 0 ? 'lower' : 'higher') + ' error (RMSE) than copying the last reading'],
+    [`R² ${r2s(nol)}`, 'the same forest without recent use'],
+    [`${String(P.peakHour).padStart(2, '0')}:00`, `evening peak, ${num(P.peakToNight, 1)}× the night average`],
+    [`${num(P.baseWatts)} W`, `always-on load, ${pct(P.alwaysOnShare)} of appliance energy`],
+    [`${num(k0)} kWh`, 'a month at this rate, appliances only']
+  ];
+  $('#figs').innerHTML = figs.map(([b, s, lead]) => `<div class="fig1${lead ? ' lead' : ''}"><b>${b}</b><span>${s}</span></div>`).join('');
+  renderModels(); renderImportance(); renderPatterns(); renderAnomalies(); renderBill();
+}
+
+function renderModels() {
+  const M = R.models, S = R.setup;
+  $('#modelNote').textContent = `Trained on ${day(S.trainStart)} to ${day(S.trainEnd)} (${num(S.trainN)} readings), tested on the last month. “Copy last reading” predicts the next 10 minutes as equal to the last 10 minutes; it is the bar any forecast must clear. Skill is 1 − RMSE ÷ RMSE of copying. Spikes are test readings above ${num(S.spikeCut)} Wh, the top 10% of training readings.`;
+  const rows = [['base', 'Copy last reading', 'baseline', 'var(--muted)'], ['day', 'Same time yesterday', 'yesterday', 'var(--line)'], ['full', 'Forest with recent use', 'full', 'var(--acc)'], ['nolag', 'Forest without recent use', 'nolag', 'var(--blue)']];
+  const cols = ['R²', '95% range', 'MAE', 'RMSE', 'Skill', 'Spikes MAE', 'Quiet MAE'];
+  const baseRmse = M.baseline.all.rmse;
+  $('#mtable').innerHTML = `<thead><tr><th>Model</th>${cols.map(c => `<th>${c}</th>`).join('')}</tr></thead><tbody>` + rows.map(([k, label, key, c]) => {
+    const m = M[key], ci = R.ci[key === 'baseline' ? 'baseline' : key];
+    const v = [r2s(m.all.r2), ci ? `${r2s(ci[0])}–${r2s(ci[1])}` : '–', num(m.all.mae, 1), num(m.all.rmse, 1), key === 'baseline' ? '0%' : pct(1 - m.all.rmse / baseRmse), num(m.spike.mae, 1), num(m.quiet.mae, 1)];
+    return `<tr class="${key === 'full' ? 'hl' : ''}"><td><span class="sw" style="background:${c}"></span>${label}</td>${v.map((x, i) => `<td data-l="${cols[i]}">${x}</td>`).join('')}</tr>`;
+  }).join('') + '</tbody>';
+  const better = M.full.spike.mae < M.baseline.spike.mae, quietB = M.full.quiet.mae < M.baseline.quiet.mae;
+  $('#ciNote').textContent = `Errors in Wh per 10 minutes. The 95% range comes from resampling the test days 500 times. On spikes the forest is ${better ? 'better' : 'worse'} than copying (${num(M.full.spike.mae, 1)} vs ${num(M.baseline.spike.mae, 1)} Wh); in quiet periods it is ${quietB ? 'better' : 'worse'} (${num(M.full.quiet.mae, 1)} vs ${num(M.baseline.quiet.mae, 1)} Wh).`;
+  $('#wtable').innerHTML = '<thead><tr><th>Week from</th><th>Copy last</th><th>Forest</th><th>No recent use</th></tr></thead><tbody>' +
+    R.weeks.map(w => `<tr><td>${day(w.start)}</td><td>${r2s(w.baseline)}</td><td>${r2s(w.full)}</td><td>${r2s(w.nolag)}</td></tr>`).join('') + '</tbody>';
+  const W = weeks();
+  if (weekIdx >= W.length) weekIdx = 0;
+  $('#weekBtns').innerHTML = W.map((w, i) => `<button data-w="${i}" aria-pressed="${i === weekIdx}">${day(w.s)}</button>`).join('');
+  $('#legend').innerHTML = SER.map(([k, l, c]) => `<button class="tog" data-k="${k}" aria-pressed="${show[k]}"><i style="background:${c}"></i>${l}</button>`).join('');
+  chart($('#weekFig'), drawWeek);
+}
+
+function drawWeek(el) {
+  const W = el.clientWidth, H = el.clientHeight;
+  if (!W || !R) return;
+  const wk = weeks()[weekIdx], rows = R.testSeries.filter(r => r.t >= wk.s && r.t < wk.e);
+  const m = { l: 44, r: 8, t: 8, b: 26 };
+  const keys = [['base', 'var(--muted)', '4 3', 1.2], ['nolag', 'var(--blue)', '', 1.4], ['y', 'var(--ink)', '', 1.1], ['full', 'var(--acc)', '', 1.7]];
+  let vmax = 0;
+  rows.forEach(r => keys.forEach(([k]) => { if (show[k] && r[k] > vmax) vmax = r[k]; }));
+  const ax = axis(vmax);
+  const x = t => m.l + (t - wk.s) / (wk.e - wk.s) * (W - m.l - m.r);
+  const y = v => H - m.b - v / ax.max * (H - m.t - m.b);
+  let s = '';
+  ax.t.forEach(v => { s += `<line x1="${m.l}" x2="${W - m.r}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${m.l - 6}" y="${y(v) + 4}" text-anchor="end">${num(v)}</text>`; });
+  for (let d = wk.s, i = 0; d < wk.e; d += DAY, i++) {
+    const X = x(d);
+    s += `<line x1="${X}" x2="${X}" y1="${m.t}" y2="${H - m.b}" stroke="var(--line)" stroke-dasharray="2 4"/>`;
+    if (W > 560 || i % 2 === 0) s += `<text x="${X + 4}" y="${H - 8}">${DN[new Date(d).getUTCDay()]} ${new Date(d).getUTCDate()}</text>`;
+  }
+  keys.forEach(([k, c, dash, w]) => {
+    if (!show[k]) return;
+    let p = '', prev = null;
+    rows.forEach(r => {
+      const v = r[k];
+      if (!ok(v)) { prev = null; return; }
+      p += (prev !== null && r.t - prev <= 600000 ? 'L' : 'M') + x(r.t).toFixed(1) + ' ' + y(v).toFixed(1);
+      prev = r.t;
+    });
+    s += `<path d="${p}" fill="none" stroke="${c}" stroke-width="${w}"${dash ? ` stroke-dasharray="${dash}"` : ''} stroke-linejoin="round"/>`;
+  });
+  if (!rows.length) s += `<text x="${W / 2}" y="${H / 2}" text-anchor="middle">No test readings this week</text>`;
+  svg(el, W, H, s, `Actual and predicted appliance use, week of ${day(wk.s)}`);
+}
+
+function renderImportance() {
+  const I = R.importance, cols = [['full', 'With recent use', 'May test, the main model'], ['nolag', 'Without recent use', 'May test']];
+  if (I.random) cols.push(['random', 'Without recent use, random split', 'shuffled 75/25 split, as in the 2017 paper']);
+  let mx = 0;
+  cols.forEach(([k]) => I[k].groups.forEach(g => { if (g.drop > mx) mx = g.drop; }));
+  $('#imp').innerHTML = cols.map(([k, t, sub]) => `<div><h3>${t}, R² ${r2s(I[k].baseR2)}<small>${sub}</small></h3>` +
+    I[k].groups.map(g => `<div class="irow"><div>${esc(g.group)}</div><div class="ln"><div class="track"><i style="width:${Math.max(0, g.drop / (mx || 1) * 100).toFixed(1)}%"></i></div><span class="v">−${num(Math.max(0, g.drop), 3)}</span></div></div>`).join('') + '</div>').join('');
+  const top = I.full.groups[0], topN = I.nolag.groups[0];
+  $('#impHead').textContent = top.group === topN.group
+    ? `Both forests lean most on ${top.group.toLowerCase()}`
+    : `The forest leans most on ${top.group.toLowerCase()}; without it, on ${topN.group.toLowerCase()}`;
+  const wx = k => { const g = I[k] && I[k].groups.find(z => z.group.indexOf('Airport') === 0); return g ? g.drop : NaN; };
+  if (R.randomCheck) {
+    const rr = R.randomCheck.all.r2, nol = R.models.nolag.all.r2;
+    $('#randNote').textContent = `A random 75/25 split, the method of the 2017 paper, gives R² ${r2s(rr)} for the same lag-free forest, against ${r2s(nol)} on the honest May test: shuffling ${rr > nol ? 'inflates' : 'does not inflate'} the score by ${num(Math.abs(rr - nol), 2)}, because test readings sit between training readings from the same days. Airport weather is worth ${num(wx('random'), 3)} R² under the random split and ${num(wx('nolag'), 3)} under the May test.`;
+  } else $('#randNote').textContent = 'Tick “Random-split check” before loading to compare with the shuffled split used in the 2017 paper.';
+}
+
+function renderPatterns() {
+  const P = R.patterns;
+  $('#patHead').textContent = `Use peaks at ${String(P.peakHour).padStart(2, '0')}:00, ${num(P.peakToNight, 1)}× the night average`;
+  $('#patNote').textContent = `Average ${num(P.meanWh, 1)} Wh per 10 minutes (median ${num(P.medianWh)}), or ${num(P.kwhPerDay, 1)} kWh a day for appliances and ${num(P.lightsKWhPerDay, 2)} kWh for lights. Between 01:00 and 05:00 the median reading is ${num(P.baseWh)} Wh per 10 minutes, an always-on load of about ${num(P.baseWatts)} W that adds up to ${pct(P.alwaysOnShare)} of appliance energy. NRDC found always-on load near 23% of electricity across 70,000 California homes. ${pct(P.eveningShare)} of appliance energy is used between 17:00 and 21:00.`;
+  chart($('#heatFig'), drawHeat);
+  chart($('#hourFig'), drawHour);
+  const mm = Math.max(...P.months.map(m => m.kwhPer30));
+  $('#months').innerHTML = P.months.map(m => `<div class="mrow"><span>${m.label.split(' ')[0]}${m.days < 27 ? ' *' : ''}</span><div class="track"><i style="width:${(m.kwhPer30 / mm * 100).toFixed(1)}%"></i></div><span class="v">${num(m.kwhPer30)} kWh</span></div>`).join('') +
+    `<p class="note">* Partial month (${P.months.filter(m => m.days < 27).map(m => `${m.label.split(' ')[0]}: ${num(m.days, 1)} days`).join(', ')}), scaled to 30 days.</p>`;
+}
+
+function drawHeat(el) {
+  const W = el.clientWidth, H = el.clientHeight;
+  if (!W || !R) return;
+  const P = R.patterns, m = { l: 40, r: 4, t: 22, b: 4 };
+  const cw = (W - m.l - m.r) / 24, ch = (H - m.t - m.b) / 7;
+  let lo = Infinity, hi = -Infinity;
+  P.heat.forEach(r => r.forEach(v => { if (ok(v)) { lo = Math.min(lo, v); hi = Math.max(hi, v); } }));
+  let s = '';
+  for (let h = 0; h < 24; h += (W < 520 ? 6 : 3)) s += `<text x="${m.l + h * cw + 2}" y="14">${String(h).padStart(2, '0')}</text>`;
+  P.heat.forEach((row, d) => {
+    s += `<text x="${m.l - 6}" y="${m.t + d * ch + ch / 2 + 4}" text-anchor="end">${P.days[d]}</text>`;
+    row.forEach((v, h) => {
+      const a = ok(v) ? 0.06 + 0.94 * (v - lo) / ((hi - lo) || 1) : 0;
+      s += `<rect x="${(m.l + h * cw + 0.5).toFixed(1)}" y="${(m.t + d * ch + 0.5).toFixed(1)}" width="${Math.max(0, cw - 1).toFixed(1)}" height="${Math.max(0, ch - 1).toFixed(1)}" fill="var(--acc)" fill-opacity="${a.toFixed(3)}" rx="2"><title>${P.days[d]} ${String(h).padStart(2, '0')}:00, ${num(v)} Wh</title></rect>`;
+    });
+  });
+  svg(el, W, H, s, 'Average appliance use by weekday and hour');
+}
+
+function drawHour(el) {
+  const W = el.clientWidth, H = el.clientHeight;
+  if (!W || !R) return;
+  const P = R.patterns, m = { l: 40, r: 8, t: 22, b: 24 }, ax = axis(Math.max(...P.hourly.filter(ok)), 3);
+  const x = h => m.l + h / 23 * (W - m.l - m.r), y = v => H - m.b - v / ax.max * (H - m.t - m.b);
+  let s = '';
+  ax.t.forEach(v => { s += `<line x1="${m.l}" x2="${W - m.r}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${m.l - 6}" y="${y(v) + 4}" text-anchor="end">${num(v)}</text>`; });
+  for (let h = 0; h < 24; h += 6) s += `<text x="${x(h)}" y="${H - 6}" text-anchor="${h === 0 ? 'start' : 'middle'}">${String(h).padStart(2, '0')}:00</text>`;
+  const pts = P.hourly.map((v, h) => `${x(h).toFixed(1)} ${y(v).toFixed(1)}`);
+  s += `<path d="M${x(0)} ${y(0)}L${pts.join('L')}L${x(23)} ${y(0)}Z" fill="var(--acc)" fill-opacity=".16"/><path d="M${pts.join('L')}" fill="none" stroke="var(--acc)" stroke-width="2"/>`;
+  const ph = P.peakHour, px = x(ph), py = y(P.hourly[ph]);
+  s += `<circle cx="${px}" cy="${py}" r="4" fill="var(--acc)"/><text class="dark" x="${px + (ph > 18 ? -8 : 8)}" y="${Math.max(14, py - 8)}" text-anchor="${ph > 18 ? 'end' : 'start'}">${String(ph).padStart(2, '0')}:00, ${num(P.hourly[ph])} Wh</text>`;
+  svg(el, W, H, s, 'Average appliance use by hour of day');
+}
+
+function renderAnomalies() {
+  const A = R.anomalies, P = R.patterns;
+  $('#anHead').textContent = `${num(A.flags95)} readings are unusual for their hour; the top-5% rule flags ${num(A.top5Flags)}, mostly at dinner time`;
+  $('#anNote').textContent = `“Expected” is the forest without recent use: normal use for this time, these lights and these sensor readings. A reading is flagged when it is more than ${num(A.thr.q95)} Wh above expected, a line only 5% of training readings cross (measured out-of-bag, so the forest never saw them). In the May test ${pct(A.testRate95, 1)} were flagged, against the 5% set on January to April. Both rules agree on ${num(A.overlap95)} readings. The flagged readings used about ${num(A.excessKWhPer30, 1)} kWh a month above expected.`;
+  $('#tieNote').textContent = `Top-5% rule: the 95th percentile is ${num(P.top5.cutoff)} Wh. ${num(P.top5.above)} readings are above it and ${num(P.top5.atOrAbove)} are at or above it; exactly 5% would be ${num(P.top5.expected)}. Readings come in 10 Wh steps, so many tie at the cutoff, which is why a “top 5%” count is not exactly 5%.`;
+  $('#anLegend').innerHTML = `<span class="tog" style="border:0"><i style="background:var(--muted)"></i>Top-5% rule</span><span class="tog" style="border:0"><i style="background:var(--acc)"></i>Unusual for its hour (95%)</span>`;
+  chart($('#anFig'), drawAn);
+  const cols = ['When', 'Actual', 'Expected', 'Above', 'Set'];
+  $('#atable').innerHTML = `<thead><tr>${cols.map(c => `<th>${c}</th>`).join('')}</tr></thead><tbody>` + A.top.slice(0, 10).map(a => {
+    const d = new Date(a.t), v = [`${DN[d.getUTCDay()]} ${day(a.t)}, ${hhmm(a.t)}`, num(a.y), num(a.e), '+' + num(a.ex), a.set === 'test' ? 'May test' : 'Training'];
+    return `<tr>${v.map((x, i) => `<td data-l="${cols[i]}">${x}</td>`).join('')}</tr>`;
+  }).join('') + '</tbody>';
+}
+
+function drawAn(el) {
+  const W = el.clientWidth, H = el.clientHeight;
+  if (!W || !R) return;
+  const A = R.anomalies, m = { l: 40, r: 6, t: 10, b: 24 };
+  const ax = axis(Math.max(...A.byHourTop5, ...A.byHourModel95), 4);
+  const bw = (W - m.l - m.r) / 24, y = v => H - m.b - v / ax.max * (H - m.t - m.b);
+  let s = '';
+  ax.t.forEach(v => { s += `<line x1="${m.l}" x2="${W - m.r}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${m.l - 6}" y="${y(v) + 4}" text-anchor="end">${num(v)}</text>`; });
+  for (let h = 0; h < 24; h++) {
+    const x0 = m.l + h * bw, w = Math.max(1, bw * 0.4);
+    s += `<rect x="${(x0 + bw * 0.08).toFixed(1)}" y="${y(A.byHourTop5[h]).toFixed(1)}" width="${w.toFixed(1)}" height="${(y(0) - y(A.byHourTop5[h])).toFixed(1)}" fill="var(--muted)" fill-opacity=".55"><title>${h}:00 top-5% rule: ${A.byHourTop5[h]}</title></rect>`;
+    s += `<rect x="${(x0 + bw * 0.5).toFixed(1)}" y="${y(A.byHourModel95[h]).toFixed(1)}" width="${w.toFixed(1)}" height="${(y(0) - y(A.byHourModel95[h])).toFixed(1)}" fill="var(--acc)"><title>${h}:00 unusual for its hour: ${A.byHourModel95[h]}</title></rect>`;
+    if (h % (W < 520 ? 6 : 3) === 0) s += `<text x="${x0 + 2}" y="${H - 6}">${String(h).padStart(2, '0')}</text>`;
+  }
+  svg(el, W, H, s, 'Flagged readings by hour of day for both rules');
+}
+
+/* ---------- bill ---------- */
+function billState() {
+  const P = R.patterns, T = TARIFF[$('#country').value];
+  const k0 = (P.kwhPerDay + ($('#incl').checked ? P.lightsKWhPerDay : 0)) * 30;
+  const cut = +$('#cut').value / 100, shift = +$('#shift').value / 100, tou = $('#tou').checked;
+  const cutK = Math.min(k0, P.baseWatts * cut * 24 * 30 / 1000);
+  const k1 = k0 - cutK, s0 = P.eveningShare;
+  const peakCut = Math.max(0, k0 * s0 - cutK * 4 / 24), peak1 = peakCut * (1 - shift);
+  const b0 = T.bill(k0, season);
+  const touBill = (k, pk) => k > 0 ? T.bill(k, season) * ((k - pk) + ratio * pk) / (k * ((1 - s0) + ratio * s0)) : 0;
+  const bCut = tou ? touBill(k1, peakCut) : T.bill(k1, season);
+  const b1 = tou ? touBill(k1, peak1) : bCut;
+  return { T, k0, k1, cutK, b0, bCut, b1, tou, shift };
+}
+
+function renderBill() {
+  const st = billState(), T = st.T, c = $('#country').value;
+  $('#seasonBox').hidden = c !== 'kr';
+  $('#touBox').hidden = !st.tou;
+  $('#cutV').textContent = `${$('#cut').value}% (−${num(st.cutK, 1)} kWh)`;
+  $('#shiftV').textContent = `${$('#shift').value}%`;
+  const save = st.b0 - st.b1, fromShift = st.bCut - st.b1;
+  const items = [
+    [`${num(st.k1)} kWh`, st.k1 !== st.k0 ? `a month, down from ${num(st.k0)}` : 'a month at this rate'],
+    [T.money(st.b0), 'monthly bill now'],
+    [T.money(st.b1), 'after the changes'],
+    [T.money(save), `saved a month; ${T.money(fromShift)} of it from moving evening use`]
+  ];
+  $('#readout').innerHTML = items.map(([b, s], i) => `<div class="fig1${i === 3 ? ' lead' : ''}"><b>${b}</b><span>${s}</span></div>`).join('');
+  const bands = T.bands(season), next = bands.find(b => b >= st.k1);
+  let msg;
+  if (c === 'be') msg = st.tou ? 'Belgium here has one flat price; the time-of-use option is hypothetical and priced so today’s bill stays the same, so only moving use changes it.' : 'One flat price: every kWh costs the same, so only using less saves money. Turn on time of use to see what moving evening use would be worth.';
+  else if (next !== undefined) {
+    const jump = T.bill(next + 1, season) - T.bill(next, season);
+    const crossed = bands.some(b => st.k0 > b && st.k1 <= b);
+    msg = (crossed ? `Cutting brings the house back under the ${num(next)} kWh line, ${num(next - st.k1)} kWh below it.` : `${num(next - st.k1)} kWh below the ${num(next)} kWh line.`) +
+      ` The next kWh past it adds ${T.money(jump)} to the bill${c === 'kr' ? ', mostly because the base charge jumps' : ''}.`;
+  } else msg = `Above the top line (${num(bands[bands.length - 1])} kWh): every extra kWh is charged at the highest rate.`;
+  if (c !== 'be' && !st.tou && st.shift > 0) msg += ' Moving use to night saves nothing here, because the price depends only on the monthly total.';
+  $('#cliff').textContent = msg;
+  $('#tariffNote').textContent = T.note + (st.tou ? ` Time of use is hypothetical: peak (17:00 to 21:00) costs ${ratio}× night, scaled so today’s bill is unchanged.` : '');
+  chart($('#tierFig'), drawTier);
+}
+
+function drawTier(el) {
+  const W = el.clientWidth, H = el.clientHeight;
+  if (!W || !R) return;
+  const st = billState(), T = st.T, bands = T.bands(season), last = bands.length ? bands[bands.length - 1] : 0;
+  const ax = axis(Math.max(st.k0 * 1.3, last + 120), W < 520 ? 4 : 8);
+  const m = { l: 10, r: 14 }, x = k => m.l + k / ax.max * (W - m.l - m.r);
+  const by = H - 52, bh = 34;
+  const edges = [0, ...bands, ax.max];
+  let s = '';
+  for (let i = 0; i < edges.length - 1; i++) {
+    const x0 = x(edges[i]), x1 = x(edges[i + 1]), op = 0.12 + 0.6 * i / Math.max(1, edges.length - 2);
+    s += `<rect x="${x0.toFixed(1)}" y="${by - bh}" width="${Math.max(0, x1 - x0 - 1).toFixed(1)}" height="${bh}" fill="var(--acc)" fill-opacity="${op.toFixed(2)}"/>`;
+    const lab = `${T.unit}${T.rates[i]}`;
+    if (x1 - x0 > lab.length * 7.5 + 8) s += `<text class="dark" x="${(x0 + 6).toFixed(1)}" y="${by - bh / 2 + 5}">${lab}</text>`;
+  }
+  ax.t.forEach(v => { const X = x(v); s += `<line x1="${X}" x2="${X}" y1="${by}" y2="${by + 6}" stroke="var(--muted)"/><text x="${X}" y="${by + 20}" text-anchor="${v === 0 ? 'start' : v === ax.max ? 'end' : 'middle'}">${num(v)}</text>`; });
+  s += `<text x="${W - m.r}" y="${by + 38}" text-anchor="end">kWh per month</text>`;
+  bands.forEach(b => { s += `<line x1="${x(b)}" x2="${x(b)}" y1="${by - bh - 4}" y2="${by}" stroke="var(--ink)" stroke-width="1.5"/>`; });
+  const ptr = (k, label, row, solid) => {
+    const X = x(k), ty = 16 + row * 18, anchor = X > W - 120 ? 'end' : X < 120 ? 'start' : 'middle';
+    return `<line x1="${X}" x2="${X}" y1="${ty + 6}" y2="${by + 2}" stroke="${solid ? 'var(--acc)' : 'var(--ink)'}" stroke-width="2"${solid ? '' : ' stroke-dasharray="4 3"'}/>` +
+      `<path d="M${X - 6} ${by + 8}L${X + 6} ${by + 8}L${X} ${by + 1}Z" fill="${solid ? 'var(--acc)' : 'var(--ink)'}"/>` +
+      `<text class="dark" x="${X}" y="${ty}" text-anchor="${anchor}">${label}</text>`;
+  };
+  s += ptr(st.k0, `Now ${num(st.k0)} kWh`, 0, true);
+  if (Math.abs(st.k1 - st.k0) >= 1) s += ptr(st.k1, `After ${num(st.k1)} kWh`, 1, false);
+  svg(el, W, H, s, 'Monthly use on the tariff scale');
+}
+
+/* ---------- copy ---------- */
+function summary() {
+  const P = R.patterns, M = R.models, S = R.setup, A = R.anomalies, I = R.importance;
+  const L = [];
+  L.push(`Appliance Energy Watchdog: ${META.sample ? 'SYNTHETIC PRACTICE DATA, NOT RESULTS' : META.name}`);
+  L.push(`Data: ${num(P.n)} readings, ${dayY(P.start)} to ${dayY(P.end)}; ${num(P.dupes)} duplicates, ${num(P.badRows)} unreadable rows.`);
+  L.push(`Train ${day(S.trainStart)} to ${day(S.trainEnd)} (${num(S.trainN)}), test ${day(S.testStart)} to ${day(S.testEnd)} (${num(S.testN)}). ${S.nTrees} trees per forest.`);
+  const line = (n, k) => `${n}: R² ${r2s(M[k].all.r2)}, MAE ${num(M[k].all.mae, 1)} Wh, RMSE ${num(M[k].all.rmse, 1)} Wh`;
+  L.push(line('Copy last reading', 'baseline'));
+  L.push(line('Same time yesterday', 'yesterday'));
+  L.push(line('Forest with recent use', 'full') + `, 95% range ${r2s(R.ci.full[0])}–${r2s(R.ci.full[1])}, skill vs copying ${pct(M.skillFull)}`);
+  L.push(line('Forest without recent use', 'nolag') + `, skill vs copying ${pct(M.skillNoLag)}`);
+  if (R.randomCheck) L.push(`Random 75/25 split, no recent use: R² ${r2s(R.randomCheck.all.r2)}`);
+  L.push(`Input groups, with recent use (R² drop): ${I.full.groups.map(g => `${g.group} ${num(g.drop, 3)}`).join('; ')}`);
+  L.push(`Input groups, without recent use: ${I.nolag.groups.map(g => `${g.group} ${num(g.drop, 3)}`).join('; ')}`);
+  L.push(`Unusual for its hour (95% rule): ${num(A.flags95)} readings; May flag rate ${pct(A.testRate95, 1)}; top-5% rule: ${num(A.top5Flags)}; both: ${num(A.overlap95)}`);
+  L.push(`Top-5% cutoff ${num(P.top5.cutoff)} Wh: ${num(P.top5.above)} above, ${num(P.top5.atOrAbove)} at or above`);
+  L.push(`Peak ${String(P.peakHour).padStart(2, '0')}:00, ${num(P.peakToNight, 1)}× night; always-on ${num(P.baseWatts)} W, ${pct(P.alwaysOnShare)} of appliance energy; ${num(P.kwhPerDay * 30)} kWh a month`);
+  return L.join('\n');
+}
+
+/* ---------- events ---------- */
+const drop = $('#drop');
+['dragenter', 'dragover'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('over'); }));
+['dragleave', 'drop'].forEach(ev => drop.addEventListener(ev, () => drop.classList.remove('over')));
+drop.addEventListener('drop', e => { e.preventDefault(); handleFiles(e.dataTransfer.files); });
+window.addEventListener('dragover', e => e.preventDefault());
+window.addEventListener('drop', e => e.preventDefault());
+$('#file').addEventListener('change', e => { handleFiles(e.target.files); e.target.value = ''; });
+$('#sample').addEventListener('click', () => {
+  $('#pmsg').textContent = 'Making synthetic practice data'; $('#prog').hidden = false;
+  setTimeout(() => run([makeSample()], { name: 'Synthetic practice data', sample: true, when: Date.now() }), 30);
+});
+$('#weekBtns').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; weekIdx = +b.dataset.w; renderModels(); });
+$('#legend').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; show[b.dataset.k] = !show[b.dataset.k]; renderModels(); });
+$('#seasonBox').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; season = b.dataset.s; [...$('#seasonBox').children].forEach(x => x.setAttribute('aria-pressed', x === b)); renderBill(); });
+$('#touBox').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; ratio = +b.dataset.r; [...$('#touBox').children].forEach(x => x.setAttribute('aria-pressed', x === b)); renderBill(); });
+['#country', '#incl', '#cut', '#shift', '#tou'].forEach(s => $(s).addEventListener('input', () => { if (R) renderBill(); }));
+$('#reset').addEventListener('click', () => { $('#cut').value = 0; $('#shift').value = 0; $('#tou').checked = false; $('#incl').checked = true; renderBill(); });
+$('#copy').addEventListener('click', async () => {
+  const text = summary();
+  try { await navigator.clipboard.writeText(text); $('#copied').textContent = 'Copied. Paste it into your notes or slides.'; $('#copybox').hidden = true; }
+  catch (e) { const t = $('#copybox'); t.hidden = false; t.value = text; t.select(); $('#copied').textContent = 'Copying is blocked here: the text is selected below, press Ctrl+C.'; }
+});
+
+/* ---------- restore the last run in this browser ---------- */
+try {
+  const saved = JSON.parse(localStorage.getItem(KEY) || 'null');
+  if (saved && saved.R && saved.R.testSeries) {
+    R = saved.R; META = Object.assign(saved.meta || {}, { restored: true });
+    render();
+    $('#hint').textContent = `Showing your last run from this browser (${META.name}, ${new Date(META.when).toLocaleString()}). Load the file again to rerun.`;
+  }
+} catch (e) { /* no saved run */ }
+}
+</script>
+</body>
+</html>
