@@ -358,7 +358,13 @@
       var p10 = WS.art['predictions-h10'];
       check('prediction records verified and complete', WS.status['predictions-h10'] === 'ok' && p10 && p10.t.length === WS.art.manifest.rows.eligible[0].cal + WS.art.manifest.rows.eligible[0].test, p10 ? String(p10.t.length) : 'none');
       check('no 200-row cap in predictions', p10 && p10.t.length > 200);
+      WS.go('hardware', 'meter'); await settle();
+      check('hardware simulation: replay bar hidden and labelled simulation only', WS.$('#context').hidden && /Simulation only/.test(WS.$('#page').textContent));
+      await new Promise(function (r) { setTimeout(r, 2100); });
+      var clock = WS.$('#hw-clock') ? WS.$('#hw-clock').textContent : '', pk = WS.$('#hw-packet') ? JSON.parse(WS.$('#hw-packet').textContent) : {};
+      check('hardware simulation: clock advances and the packet is marked simulated', /Elapsed: [1-9]/.test(clock) && pk.simulated === true, clock);
       WS.go('research', 'methods'); await settle();
+      check('leaving the simulation stops its timer and shows the replay bar again', !WS.leave && !WS.$('#context').hidden);
       out.textContent = JSON.stringify(log);
       WS.go('consumer', 'overview');
     }

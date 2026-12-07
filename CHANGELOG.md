@@ -1,5 +1,12 @@
 # Changelog
 
+## WattSense 3.0: Hardware Simulation (2026-12-08)
+- New third mode, **03 Hardware Simulation**, with one page: Virtual energy meter. Adapted from `WattSense_Hardware_Simulation.html`.
+- It shows four virtual plug meters (refrigerator, TV, laptop, kettle) along the chain appliance → energy sensor → ESP32 gateway → app.
+- Readings per meter: V, A, W, power factor, Hz, VA and integrated kWh. Scenarios: normal, standby, +35% and off. Also an editable example tariff, session cost, a standby-saving estimate (marked "Not recommended" for the fridge), rule-based alerts and a telemetry packet. Time runs at 1 s = 1 simulated min.
+- Everything is labelled simulation only. It is kept separate from the UCI data and the saved results: the replay bar is hidden in this mode, and the timer stops when you leave the page.
+- It uses the 3.0 theme and works on mobile. Four UI checks were added, so the suite now has 85 checks.
+
 ## WattSense 3.0 (2026-12-07)
 
 An upgrade of Energy Watchdog 2.0, not a replacement. It opens straight onto real data and saved, reproducible results; opening the site trains nothing.

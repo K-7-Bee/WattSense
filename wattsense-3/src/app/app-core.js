@@ -160,11 +160,16 @@
   /* ---------- routing ---------- */
   WS.NAV = {
     consumer: [['overview', 'Overview'], ['usage', 'Energy usage'], ['alerts', 'Smart alerts'], ['budget', 'Bill & budget'], ['appliances', 'My appliances'], ['plan', 'Saving plan']],
-    research: [['ro', 'Research overview'], ['data', 'Dataset explorer'], ['models', 'Model evaluation'], ['features', 'Feature analysis'], ['anomaly', 'Anomaly testing'], ['econ', 'Economic analysis'], ['methods', 'Methods & sources']]
+    research: [['ro', 'Research overview'], ['data', 'Dataset explorer'], ['models', 'Model evaluation'], ['features', 'Feature analysis'], ['anomaly', 'Anomaly testing'], ['econ', 'Economic analysis'], ['methods', 'Methods & sources']],
+    hardware: [['meter', 'Virtual energy meter']]
   };
+  WS.MODE_ORDER = ['consumer', 'research', 'hardware'];
+  WS.MODE_LABEL = { consumer: 'Consumer', research: 'Research Lab', hardware: 'Hardware Simulation' };
   WS.go = function (mode, page) {
     WS.stop();
+    if (WS.leave) { WS.leave(); WS.leave = null; }
     if (mode) WS.mode = mode;
+    var ctx = WS.$('#context'); if (ctx) ctx.hidden = WS.mode === 'hardware'; // the replay bar is about the UCI data only
     var list = WS.NAV[WS.mode];
     WS.page = page && list.some(function (p) { return p[0] === page; }) ? page : list[0][0];
     if (location.hash !== '#' + WS.mode + '/' + WS.page) history.replaceState(null, '', '#' + WS.mode + '/' + WS.page);
@@ -173,7 +178,7 @@
   function renderNav() {
     WS.$$('.modes button').forEach(function (b) { b.setAttribute('aria-selected', b.dataset.mode === WS.mode ? 'true' : 'false'); b.tabIndex = b.dataset.mode === WS.mode ? 0 : -1; });
     var side = WS.$('#side-nav');
-    side.innerHTML = '<div class="grp">' + (WS.mode === 'consumer' ? 'Consumer' : 'Research Lab') + '</div>' + WS.NAV[WS.mode].map(function (p) {
+    side.innerHTML = '<div class="grp">' + WS.MODE_LABEL[WS.mode] + '</div>' + WS.NAV[WS.mode].map(function (p) {
       return '<button data-page="' + p[0] + '"' + (p[0] === WS.page ? ' aria-current="page"' : '') + '>' + WS.esc(p[1]) + '</button>';
     }).join('');
     WS.$$('button', side).forEach(function (b) { b.onclick = function () { WS.go(null, b.dataset.page); }; });
@@ -292,7 +297,11 @@
     }
     WS.$$('.modes button').forEach(function (b) {
       b.onclick = function () { WS.go(b.dataset.mode); };
-      b.onkeydown = function (e) { if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { var o = b.dataset.mode === 'consumer' ? 'research' : 'consumer'; WS.go(o); WS.$('.modes button[data-mode="' + o + '"]').focus(); } };
+      b.onkeydown = function (e) {
+        if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+        var L = WS.MODE_ORDER, o = L[(L.indexOf(b.dataset.mode) + (e.key === 'ArrowRight' ? 1 : L.length - 1)) % L.length];
+        WS.go(o); WS.$('.modes button[data-mode="' + o + '"]').focus();
+      };
     });
     WS.$('#present-btn').onclick = togglePresent;
     document.addEventListener('keydown', function (e) {
@@ -307,7 +316,7 @@
     window.addEventListener('hashchange', fromHash);
     fromHash();
   };
-  function fromHash() { var m = location.hash.replace('#', '').split('/'); WS.go(m[0] === 'research' ? 'research' : 'consumer', m[1]); }
+  function fromHash() { var m = location.hash.replace('#', '').split('/'); WS.go(WS.MODE_ORDER.indexOf(m[0]) >= 0 ? m[0] : 'consumer', m[1]); }
   function togglePresent() {
     var on = document.body.classList.toggle('present');
     WS.$('#present-btn').setAttribute('aria-pressed', on ? 'true' : 'false');

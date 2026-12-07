@@ -9,7 +9,7 @@ function Read-Src([string]$p) { [IO.File]::ReadAllText($p, $utf8) }
 $scripts = @(
   (Join-Path $ew2 'engine-core.js'), (Join-Path $ew2 'engine-analysis.js'), (Join-Path $ew2 'engine-energy.js'), (Join-Path $ew2 'sample.js'), (Join-Path $ew2 'tests.js'),
   (Join-Path $here 'src\pipeline-core.js'), (Join-Path $here 'src\pipeline-run.js'), (Join-Path $here 'src\tests3.js'),
-  (Join-Path $here 'src\app\app-core.js'), (Join-Path $here 'src\app\app-consumer.js'), (Join-Path $here 'src\app\app-research.js')
+  (Join-Path $here 'src\app\app-core.js'), (Join-Path $here 'src\app\app-consumer.js'), (Join-Path $here 'src\app\app-research.js'), (Join-Path $here 'src\app\app-hardware.js')
 )
 $js = ($scripts | ForEach-Object { "/* ---- $([IO.Path]::GetFileName($_)) ---- */`n" + (Read-Src $_) }) -join "`n"
 if ($js -match '</script') { throw 'A source file contains a literal </script> tag.' }

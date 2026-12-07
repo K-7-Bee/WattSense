@@ -176,6 +176,25 @@ details > summary { cursor: pointer; font-weight: 600; }
 .hbar .track span { position: absolute; top: 0; bottom: 0; border-radius: 4px; }
 .hbar .track .zero { position: absolute; top: -3px; bottom: -3px; width: 1px; background: var(--muted); }
 
+/* hardware simulation (mode 03) */
+[hidden] { display: none !important; }
+.hw-flow { display: grid; grid-template-columns: 1fr 22px 1fr 22px 1fr 22px 1fr; align-items: center; gap: 6px; margin-bottom: 14px; }
+.hw-node { padding: 12px; min-height: 72px; } .hw-node b { font-size: 13.5px; }
+.hw-arrow { text-align: center; color: var(--blue); font-weight: 800; }
+.hw-layout { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 14px; }
+.hw-devices { display: grid; gap: 8px; }
+.hw-layout > .card { margin-top: 0; } .hw-col .tag { align-self: flex-start; }
+.hw-device { display: flex; justify-content: space-between; align-items: center; gap: 8px; text-align: left; border: 1px solid var(--line); border-radius: 9px; background: var(--card); padding: 10px 11px; cursor: pointer; }
+.hw-device.active { border-color: var(--blue); background: #EFF6FF; }
+.hw-device b { display: block; font-size: 13.5px; } .hw-device small { color: var(--muted); font-size: 11.5px; }
+.hw-watts { font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.hw-col { flex-direction: column; align-items: stretch; margin-top: 14px; } .hw-col select, .hw-col input { width: 100% !important; }
+.hw-title { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 8px; } .hw-title h2 { margin: 0; }
+.hw-metric { padding: 12px; } .hw-metric .value { font-size: 22px; }
+.hw-canvas { width: 100%; height: 210px; display: block; }
+.hw-packet { background: var(--page); border-radius: 8px; padding: 10px; margin: 0; white-space: pre-wrap; }
+@media (max-width: 900px) { .hw-layout { grid-template-columns: minmax(0, 1fr); } .hw-flow { grid-template-columns: 1fr 1fr; } .hw-arrow { display: none; } #hw-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); } .hw-devices { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
 /* presentation mode */
 body.present { --fs: 18px; }
 body.present .edit-only { display: none !important; }
@@ -192,6 +211,7 @@ body.present .kpi .value { font-size: 36px; }
   .g4, .g3, .g2 { grid-template-columns: minmax(0, 1fr); }
   .span2 { grid-column: auto; }
   .top { position: static; padding: 8px 12px; }
+  .modes { max-width: 100%; overflow-x: auto; } .modes button { white-space: nowrap; }
   .context .src { margin-left: 0; }
   .hbar { grid-template-columns: minmax(100px, 1fr) 1.2fr 70px; }
 }

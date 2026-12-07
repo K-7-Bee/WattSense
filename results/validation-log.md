@@ -1,6 +1,6 @@
 # WattSense 3.0 validation log
 
-Run: 2026-12-07 14:26:40 UTC, headless chrome, page opened from file:// with no server and no network requests.
+Run: 2026-12-07 15:38:51 UTC, headless chrome, page opened from file:// with no server and no network requests.
 
 ## Source and artifacts
 - CSV: `data/energydata_complete.csv`, SHA-256 `2820bf712ad0275cb18b85a05250926100d8e65ebb9f4d2d016ca91ea152a25d` (matches the manifest).
@@ -17,7 +17,7 @@ Run: 2026-12-07 14:26:40 UTC, headless chrome, page opened from file:// with no 
 | results/predictions-h30.json | 583,390 | matches manifest |
 | results/predictions-h60.json | 587,778 | matches manifest |
 
-## Tests: 81 of 81 passed
+## Tests: 85 of 85 passed
 Suites: `3.0` pipeline and artifact tests, `2.0` engine tests (kept), `ui` walk-through of every page with the saved artifacts. These check the code and the artifacts' internal consistency. They do not validate any scientific finding.
 
 ```
@@ -94,6 +94,7 @@ pass  [ui / UI] page renders: research/features
 pass  [ui / UI] page renders: research/anomaly
 pass  [ui / UI] page renders: research/econ
 pass  [ui / UI] page renders: research/methods
+pass  [ui / UI] page renders: hardware/meter
 pass  [ui / UI] date control moves the replay
 pass  [ui / UI] upcoming demand available inside the test month
 pass  [ui / UI] upcoming demand available at the last reading (frontier)
@@ -102,4 +103,7 @@ pass  [ui / UI] alert cards render (first page of 12)
 pass  [ui / UI] "show more" paginates
 pass  [ui / UI] prediction records verified and complete
 pass  [ui / UI] no 200-row cap in predictions
+pass  [ui / UI] hardware simulation: replay bar hidden and labelled simulation only
+pass  [ui / UI] hardware simulation: clock advances and the packet is marked simulated
+pass  [ui / UI] leaving the simulation stops its timer and shows the replay bar again
 ```
